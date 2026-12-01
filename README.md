@@ -297,6 +297,12 @@ Two things save an area from reaching into the window:
   keeps it on the button's screen. On macOS with two screens, the system
   otherwise moves a popup off a non-primary screen about 120 ms after it
   opens. Header tools get this already; use it for a menu of your own.
+- **Tooltips stay up** while the pointer is on their widget (forge_lens ≥
+  0.8.8). In Flame every Qt tooltip was told to hide as it opened, so tips
+  flashed for 300 ms. Once the Lens opens, the hide waits until the pointer
+  leaves the widget, another tip takes over, or 10 s pass. Presses and keys
+  still hide a tip at once. This covers every Qt window in Flame, so an area
+  needs nothing of its own.
 
 The area filling most of the Lens's view holds its place on screen
 (forge_lens ≥ 0.8.3; 0.8.1 held the first area whose top was in view). If

@@ -101,7 +101,7 @@ import threading
 import time
 from collections import namedtuple
 
-__version__ = "0.8.7"
+__version__ = "0.8.8"
 
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".forge_lens.json")
 
@@ -1238,6 +1238,7 @@ def open(timeline=None):            # noqa: A001 - the module's verb
     if win is None:
         if _Window is None:
             return None             # headless
+        _keep_tooltips()
         win = _Window(Follower(timeline))
         st["window"] = win
         win.build_areas()
@@ -1654,6 +1655,80 @@ def _stay_where_put(menu):
             window, sel(b"setCollectionBehavior:"), wanted)
     except Exception as exc:
         _pen("a menu's window: {0!r}".format(exc))
+
+
+#: How long a tooltip is kept while the pointer stays on its widget: Qt's own
+#: expiry for a short tip.
+TIP_KEPT = 10.0
+
+
+def _tip_kept(owner, tip_text, since, now, pointer_on):
+    """Whether a tooltip's hide timer is held: its widget still shown, the
+    tip still its own, the pointer still on it, TIP_KEPT not yet past."""
+    return (owner is not None and owner.isVisible() and now - since < TIP_KEPT
+            and tip_text == owner.toolTip() and pointer_on)
+
+
+if QtWidgets is None:
+    _TipKeeper = None
+else:
+    class _TipKeeper(QtCore.QObject):
+        """Keeps a tooltip up while the pointer is still on the widget it
+        belongs to. In Flame every tooltip was asked to hide as it opened:
+        Qt's 300 ms hide timer went off each time, on either screen, with no
+        leave, key, press or focus between [LIVE 2027.1, 2026-11-30,
+        forge-streams: Chris, "the tool tips are just flashing"]. The asking
+        is native -- no Python on it, and a posted move doesn't do it -- so
+        the tip label's timer is let through only once the pointer has left
+        the widget, the tip is another's, or TIP_KEPT has passed [trial: 46
+        hides held, each tip went when the pen moved off]. Presses, keys and
+        a window's focus still hide it at once. One per application: every
+        window's tooltips."""
+
+        def __init__(self, parent):
+            QtCore.QObject.__init__(self, parent)
+            self._owner = None
+            self._since = 0.0
+
+        def eventFilter(self, obj, event):           # noqa: N802
+            try:
+                kind = event.type()
+                if kind == QtCore.QEvent.ToolTip:
+                    if isinstance(obj, QtWidgets.QWidget) and obj.toolTip() \
+                            and obj is not self._owner:
+                        self._owner, self._since = obj, time.time()
+                elif kind == QtCore.QEvent.Timer and obj.objectName() == "qtooltip_label":
+                    return self._keep(obj)
+            except Exception:
+                pass
+            return False
+
+        def _keep(self, tip):
+            import shiboken6               # noqa: PLC0415 - PySide6's own
+            owner = self._owner
+            if owner is not None and not shiboken6.isValid(owner):
+                owner = None
+            on = owner is not None and owner.rect().contains(
+                owner.mapFromGlobal(QtGui.QCursor.pos()))
+            if _tip_kept(owner, tip.text(), self._since, time.time(), on):
+                return True
+            self._owner = None
+            return False
+
+
+def _keep_tooltips():
+    """The application's tooltips stay while the pointer is on their widget
+    (``_TipKeeper``): installed once, for the life of Flame."""
+    st = _anchor()
+    app = QtWidgets.QApplication.instance() if QtWidgets is not None else None
+    if app is None or st.get("tip_keeper") is not None:
+        return
+    try:
+        keeper = _TipKeeper(app)
+        app.installEventFilter(keeper)
+        st["tip_keeper"] = keeper
+    except Exception as exc:
+        _pen("tooltips: {0!r}".format(exc))
 
 
 def _label(text, name="dim", wrap=False):

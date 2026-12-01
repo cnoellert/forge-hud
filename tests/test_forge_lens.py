@@ -608,3 +608,62 @@ def test_kept_on_fits_a_window_onto_its_screen():
     assert fl._kept_on((0, 0, 900, 1440), laptop, (900, 360)) == (-900, 38, 900, 1291)
     # wider than the screen even at its minimum: the top-right corner kept on
     assert fl._kept_on((0, 0, 1200, 500), (0, 0, 800, 600), (1000, 360)) == (-200, 0, 1000, 500)
+
+
+# -- tooltips: kept while the pointer is on their widget (0.8.8) -------------------------
+
+class _Owner:
+    def __init__(self, tip="the plate's export", shown=True):
+        self._tip, self._shown = tip, shown
+
+    def toolTip(self):                              # noqa: N802
+        return self._tip
+
+    def isVisible(self):                            # noqa: N802
+        return self._shown
+
+
+def test_a_tooltip_is_kept_while_the_pointer_is_on_its_widget():
+    assert fl._tip_kept(_Owner(), "the plate's export", 100.0, 101.0, True)
+
+
+def test_a_tooltip_goes_when_the_pointer_leaves_or_its_time_is_up():
+    owner = _Owner()
+    assert not fl._tip_kept(owner, "the plate's export", 100.0, 101.0, False)
+    assert not fl._tip_kept(owner, "the plate's export", 100.0, 100.0 + fl.TIP_KEPT, True)
+
+
+def test_a_tooltip_not_its_widgets_or_on_a_hidden_widget_goes():
+    assert not fl._tip_kept(_Owner(), "another widget's tip", 100.0, 101.0, True)
+    assert not fl._tip_kept(_Owner(shown=False), "the plate's export", 100.0, 101.0, True)
+    assert not fl._tip_kept(None, "the plate's export", 100.0, 101.0, True)
+
+
+def test_the_keeper_holds_the_tips_hide_timer_only_while_kept(monkeypatch):
+    """With Qt (Flame's Python): Qt's 300 ms hide is held while kept, and
+    let through - the tip hidden - once it is not."""
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from PySide6 import QtCore, QtGui, QtTest
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    fl._keep_tooltips()
+    fl._keep_tooltips()                              # once only
+    keeper = fl._anchor()["tip_keeper"]
+    widget = QtWidgets.QLabel("GRT_180")
+    widget.setToolTip("the plate's export")
+    widget.show()
+    QtTest.QTest.qWait(50)                           # shown and activated, first
+    try:
+        QtWidgets.QApplication.sendEvent(widget, QtGui.QHelpEvent(
+            QtCore.QEvent.ToolTip, QtCore.QPoint(2, 2), widget.mapToGlobal(QtCore.QPoint(2, 2))))
+        assert keeper._owner is widget and QtWidgets.QToolTip.isVisible()
+        monkeypatch.setattr(fl, "_tip_kept", lambda *a: True)
+        QtWidgets.QToolTip.hideText()                # as Flame asks, at once
+        QtTest.QTest.qWait(700)
+        assert QtWidgets.QToolTip.isVisible()
+        monkeypatch.setattr(fl, "_tip_kept", lambda *a: False)
+        QtTest.QTest.qWait(700)
+        assert not QtWidgets.QToolTip.isVisible() and keeper._owner is None
+    finally:
+        app.removeEventFilter(keeper)
+        widget.close()
