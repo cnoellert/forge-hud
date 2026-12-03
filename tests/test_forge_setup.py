@@ -249,7 +249,7 @@ def test_open_headless_is_none():
 
 def test_the_rail_finds_setup():
     import forge_hud
-    assert forge_hud.__version__ == "1.14.1"
+    assert forge_hud.__version__ == "1.14.2"
     assert forge_hud._setup() is fs
 
 
@@ -257,7 +257,7 @@ def test_the_rail_row_is_registered():
     import forge_hud
     fs._rail()
     sec = forge_hud._anchor()["sections"][fs.RAIL_ID]
-    assert sec["title"] == "Setup" and sec["key"] is fs._project
+    assert sec["title"] == "Setup" and sec["key"] is fs._rail_key
 
 
 def test_first_ask_is_under_the_flame_project_not_none():
@@ -333,3 +333,42 @@ def test_the_old_job_layer_is_gone():
     assert fs.LAYER_TITLES["conform"] == "CONFORMS"
     with pytest.raises(ValueError):
         fs.register_section("x.y", "X", "job", lambda c: None, lambda p, c: None)
+
+
+# --- the rail's row can't go stale (courier, 2026-12-03: "1 needs you" with
+# two sections needing Chris) ----------------------------------------------------
+
+def test_the_rail_key_follows_the_answers_and_asks_nobody():
+    flame_on("forge_takes_2027")
+    user = reg("courier.user", "user", said=("needs", "sign in"))
+    proj = reg("courier.project", said=None)
+    fs.counts()                                   # the rail's first draw
+    before = fs._rail_key()
+    assert before == ("forge_takes_2027", ("1 needs you", "warn"))
+    asked = len(user.asked) + len(proj.asked)
+    proj.said = ("needs", "link Frame.io")
+    fs._ask("courier.project", "project")         # moved by a path with no update()
+    assert fs._rail_key() == ("forge_takes_2027", ("2 need you", "warn"))
+    fs._rail_key()
+    assert len(user.asked) + len(proj.asked) == asked + 1   # only the _ask above
+
+
+def test_a_section_never_asked_reads_checking_in_the_key():
+    reg("a", said=("needs", "x"))
+    assert fs._rail_key()[1] == ("checking…", "neutral")
+    assert fs._anchor()["answers"] == {}          # the key asked nobody
+
+
+def test_a_project_change_seen_by_the_window_redraws_the_rail(monkeypatch):
+    drawn = []
+    monkeypatch.setattr(fs, "_rail_update", lambda: drawn.append(1))
+    flame_on("one")
+    reg("a", said=("ready", "ok"))
+    fs.answer("a")
+    del drawn[:]                                  # registering drew it
+    flame_on("two")
+    fs._beat("Timeline")                          # the window's heartbeat
+    assert drawn == [1]
+    flame_on("three")
+    fs._rail_row()                                # the rail draws itself
+    assert drawn == [1]

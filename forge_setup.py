@@ -74,7 +74,7 @@ from collections import namedtuple
 
 import forge_lens as _fl
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 #: The forge_lens this host's plumbing and chrome need.
 LENS_AT_LEAST = (0, 8, 8)
@@ -299,9 +299,11 @@ def answer(section_id):
     return got
 
 
-def _project_moved():
+def _project_moved(redraw=True):
     """Ask every section again if the Flame project changed (or was never
-    seen). True if it did."""
+    seen). True if it did. The rail is redrawn too, unless the caller
+    (*redraw* False) draws it itself: asked from open() or the window's
+    beat, the answers moved and nothing else would tell the rail."""
     st = _anchor()
     now = _project()
     if st["seen"] and now == st["project"]:
@@ -318,6 +320,8 @@ def _project_moved():
             win.project_changed()
         except Exception as exc:
             _pen("project change failed: {0!r}".format(exc))
+    if redraw:
+        _rail_update()
     return True
 
 
@@ -325,7 +329,7 @@ def update(section_id=None):
     """*section_id*'s state changed (None: every section's): ask state()
     again, redraw it, and the rail's line. Flame's thread."""
     st = _anchor()
-    _project_moved()              # a read landing after a project change
+    _project_moved(redraw=False)  # a read landing after a project change
     ids = sections() if section_id is None else [section_id]
     win = st.get("window")
     for sid in ids:
@@ -343,7 +347,7 @@ def update(section_id=None):
 def refresh():
     """Every section asked again, to read again (the Refresh button)."""
     st = _anchor()
-    _project_moved()
+    _project_moved(redraw=False)
     win = st.get("window")
     for sid in sections():
         _ask(sid, "refresh")
@@ -355,22 +359,29 @@ def refresh():
     _rail_update()
 
 
-def counts():
+def counts(ask=True):
     """How many sections are in each state: ready, needs, unused, checking,
-    failed."""
+    failed. *ask* False asks nobody: a section never asked counts as
+    checking (the rail's key, every heartbeat)."""
+    st = _anchor()
     out = dict.fromkeys(list(STATES) + ["checking", "failed"], 0)
     for sid in sections():
-        got = answer(sid)
+        if ask:
+            got = answer(sid)
+        elif st["failed"].get(sid):
+            got = {"state": "failed"}
+        else:
+            got = st["answers"].get(sid) or {"state": "checking"}
         if got is not None:
             out[got["state"]] += 1
     return out
 
 
-def summary():
-    """The rail's line and its tone: (text, tone)."""
+def summary(ask=True):
+    """The rail's line and its tone: (text, tone). *ask* as counts()."""
     if not _anchor()["order"]:
         return "Nothing to set up", "neutral"
-    n = counts()
+    n = counts(ask)
     parts = []
     if n["needs"]:
         parts.append("{0} need{1} you".format(n["needs"], "s" if n["needs"] == 1 else ""))
@@ -435,8 +446,18 @@ def _hud():
     return mod
 
 
+def _rail_key():
+    """The Setup row's key: the project, and what the row would say from the
+    answers as they stand, asking nobody. forge_hud redraws the row on the
+    next heartbeat when it moves, so an answer that changed by any path
+    (open(), a section asked first by the window, an update() that landed
+    while the rail was hidden) can't leave the row stale: courier saw
+    "1 needs you" with two sections needing Chris (2026-12-03)."""
+    return _project(), summary(ask=False)
+
+
 def _rail_row():
-    _project_moved()
+    _project_moved(redraw=False)  # drawn right below
     text, tone = summary()
     colour = _fl.TONE.get(tone, _fl.DIM)
     return {"html": '<span style="color:{0};">{1}</span>'.format(colour, _fl._escape(text)),
@@ -460,12 +481,12 @@ def _rail():
     # old for companions gets the row off by default instead.
     kw = dict(title="Setup", refresh=_rail_row, menu=_rail_menu, tabs=("Timeline", "Batch"))
     try:
-        hud.register(RAIL_ID, key=_project, companion=True, default_enabled=True, **kw)
+        hud.register(RAIL_ID, key=_rail_key, companion=True, default_enabled=True, **kw)
         return
     except TypeError:             # a 1.x before companion=
         pass
     try:
-        hud.register(RAIL_ID, key=_project, default_enabled=False, **kw)
+        hud.register(RAIL_ID, key=_rail_key, default_enabled=False, **kw)
     except TypeError:             # a 1.x before key=
         hud.register(RAIL_ID, default_enabled=False, **kw)
 
