@@ -1,0 +1,260 @@
+"""forge_setup without Qt: the registry, the order, the states, the rail's
+line, the project following and the off-thread read. ``pytest tests``."""
+
+import builtins
+import os
+import sys
+import threading
+import types
+
+import pytest
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, ROOT)
+
+import forge_lens as fl  # noqa: E402
+import forge_setup as fs  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def clean_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(fs, "STATE_PATH", str(tmp_path / "setup.json"))
+    monkeypatch.setattr(fl, "STATE_PATH", str(tmp_path / "lens.json"))
+    monkeypatch.delattr(builtins, "_forge_setup_state", raising=False)
+    monkeypatch.delattr(builtins, "_forge_lens_state", raising=False)
+    sys.modules.pop("flame", None)
+    yield
+    sys.modules.pop("flame", None)
+
+
+def flame_on(project):
+    """A flame module whose current project is *project*."""
+    mod = types.ModuleType("flame")
+    mod.project = types.SimpleNamespace(
+        current_project=types.SimpleNamespace(name=project))
+    sys.modules["flame"] = mod
+    return mod
+
+
+class Section(object):
+    """A section as a distro writes one: answers from what it read, reads
+    when it has nothing or is asked to read again."""
+
+    def __init__(self, said=None):
+        self.said = said
+        self.asked = []
+        self.reads = 0
+
+    def state(self, ctx):
+        self.asked.append(ctx)
+        if ctx.asked in ("first", "project", "refresh"):
+            self.reads += 1
+        return self.said
+
+    def build(self, parent, ctx):
+        return None
+
+
+def reg(sid, layer="project", said=None, after=()):
+    sec = Section(said)
+    fs.register_section(sid, sid.title(), layer, sec.state, sec.build, after=after)
+    return sec
+
+
+def test_version_is_one():
+    assert fs.__version__.split(".")[0] == "1"
+
+
+def test_layers_in_order():
+    assert fs.LAYERS == ("site", "user", "project", "job")
+
+
+def test_unknown_layer_refused():
+    with pytest.raises(ValueError):
+        fs.register_section("x.y", "X", "shot", lambda c: None, lambda p, c: None)
+
+
+def test_order_by_layer_then_after():
+    reg("converge.jobs", "project", after=("streams.project",))
+    reg("courier.site", "site")
+    reg("streams.project", "project")
+    reg("courier.user", "user")
+    reg("converge.job", "job")
+    assert fs.sections() == ["courier.site", "courier.user", "streams.project",
+                             "converge.jobs", "converge.job"]
+
+
+def test_after_in_another_layer_or_missing_ignored():
+    reg("b", "project", after=("a", "nobody"))
+    reg("a", "site")
+    assert fs.sections() == ["a", "b"]
+
+
+def test_after_loop_broken_in_registration_order():
+    reg("a", after=("b",))
+    reg("b", after=("a",))
+    assert fs.sections() == ["a", "b"]
+
+
+def test_reregister_replaces_and_asks_again():
+    first = reg("streams.project", said=("needs", "Bind a project folder."))
+    assert fs.answer("streams.project")["state"] == "needs"
+    second = reg("streams.project", said=("ready", "Bound."))
+    assert fs.sections() == ["streams.project"]
+    assert fs.answer("streams.project") == {"state": "ready", "line": "Bound."}
+    assert [c.asked for c in first.asked] == ["first"]
+    assert [c.asked for c in second.asked] == ["first"]
+
+
+def test_unregister():
+    reg("a")
+    fs.unregister_section("a")
+    assert fs.sections() == []
+    assert fs.answer("a") is None
+
+
+def test_none_is_checking():
+    reg("a", said=None)
+    assert fs.answer("a") == {"state": "checking", "line": ""}
+
+
+def test_bad_answer_fails_the_section_only():
+    reg("a", said=("done", "?"))
+    reg("b", said=("ready", "ok"))
+    assert fs.answer("a")["state"] == "failed"
+    assert "state failed" in fs._anchor()["failed"]["a"]["state"]
+    assert fs.answer("b")["state"] == "ready"
+
+
+def test_raising_state_fails_then_clears():
+    calls = []
+
+    def state(ctx):
+        calls.append(ctx.asked)
+        if len(calls) == 1:
+            raise RuntimeError("no disk")
+        return ("ready", "")
+    fs.register_section("a", "A", "site", state, lambda p, c: None)
+    assert fs.answer("a")["state"] == "failed"
+    fs.update("a")
+    assert fs.answer("a")["state"] == "ready"
+
+
+def test_answer_asks_once():
+    sec = reg("a", said=("ready", ""))
+    for _ in range(3):
+        fs.answer("a")
+        fs.counts()
+        fs.summary()
+    assert [c.asked for c in sec.asked] == ["first"]
+
+
+def test_update_asks_update_and_reads_nothing():
+    sec = reg("a", said=None)
+    fs.answer("a")
+    sec.said = ("needs", "Link a Frame.io project.")
+    fs.update("a")
+    assert [c.asked for c in sec.asked] == ["first", "update"]
+    assert sec.reads == 1
+    assert fs.answer("a")["line"] == "Link a Frame.io project."
+
+
+def test_refresh_asks_everyone_to_read_again():
+    a, b = reg("a", said=("ready", "")), reg("b", said=("unused", ""))
+    fs.counts()
+    fs.refresh()
+    assert [c.asked for c in a.asked] == ["first", "refresh"]
+    assert [c.asked for c in b.asked] == ["first", "refresh"]
+
+
+def test_ctx_is_project_and_asked_only():
+    flame_on("WinterSales")
+    sec = reg("a", said=("ready", ""))
+    fs._project_moved()
+    fs.answer("a")
+    assert sec.asked[-1] == fs.Ctx("WinterSales", "first")
+    assert fs.Ctx._fields == ("project", "asked")
+
+
+def test_project_change_asks_everyone():
+    flame_on("One")
+    sec = reg("a", said=("ready", ""))
+    fs._project_moved()
+    fs.answer("a")
+    assert fs._project_moved() is False
+    flame_on("Two")
+    assert fs._project_moved() is True
+    assert sec.asked[-1] == fs.Ctx("Two", "project")
+
+
+def test_summary_words_and_tones():
+    assert fs.summary() == ("Nothing to set up", "neutral")
+    reg("a", said=("unused", ""))
+    assert fs.summary() == ("Nothing to set up", "neutral")
+    reg("b", said=("ready", ""))
+    assert fs.summary() == ("All set", "good")
+    reg("c", said=None)
+    assert fs.summary() == ("checking…", "neutral")
+    reg("d", said=("needs", ""))
+    assert fs.summary() == ("1 needs you", "warn")
+    reg("e", said=("needs", ""))
+    assert fs.summary() == ("2 need you", "warn")
+    reg("f", said=("bogus", ""))
+    assert fs.summary() == ("2 need you · 1 failed", "bad")
+
+
+def test_rail_row_coloured_by_tone():
+    reg("a", said=("needs", ""))
+    row = fs._rail_row()
+    assert fl.AMBER in row["html"] and "1 needs you" in row["html"]
+    assert row["dot"] == fl.AMBER
+
+
+def test_read_lands_and_clears_a_failed_read():
+    reg("a", said=None)
+    landed = threading.Event()
+    got = []
+    fs._anchor()["failed"]["a"] = {"read": "read failed: earlier"}
+
+    def then(result):
+        got.append(result)
+        landed.set()
+    fs.read(lambda: 42, then, key="a", section="a")
+    assert landed.wait(5)
+    assert got == [42]
+    assert "read" not in fs._anchor()["failed"]["a"]
+
+
+def test_read_that_raises_fails_its_section():
+    reg("a", said=None)
+    fs.read(lambda: 1 / 0, lambda r: None, section="a")
+    for _ in range(100):
+        if fs._anchor()["failed"].get("a"):
+            break
+        threading.Event().wait(0.02)
+    assert "division by zero" in fs._anchor()["failed"]["a"]["read"]
+    assert fs.answer("a")["state"] == "failed"
+
+
+def test_main_menu_entry():
+    menu = fs.get_main_menu_custom_ui_actions()
+    assert menu[0]["name"] == "FORGE"
+    assert menu[0]["actions"][0]["name"] == "Project Setup…"
+
+
+def test_open_headless_is_none():
+    if fs._Window is None:
+        assert fs.open() is None
+
+
+def test_the_rail_finds_setup():
+    import forge_hud
+    assert forge_hud.__version__ == "1.12.0"
+    assert forge_hud._setup() is fs
+
+
+def test_the_rail_row_is_registered():
+    import forge_hud
+    fs._rail()
+    sec = forge_hud._anchor()["sections"][fs.RAIL_ID]
+    assert sec["title"] == "Setup" and sec["key"] is fs._project

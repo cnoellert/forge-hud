@@ -190,6 +190,9 @@ Flame's thread. A consumer meeting an older 1.x checks
   does. Still the one sanctioned `QTimer`, and nothing changes for the
   rail. A reload stops the old heartbeat (or a ≤ 1.9 dock's) and starts
   one with the new code.
+- **Project Setup… on every row's menu (1.12.0).** When `forge_setup` is
+  installed, every row's menu (but the Setup row's own) also ends with
+  *Project Setup…* (or *Close Project Setup*), on the idle queue.
 - **One Lens… on every row's menu (1.11.0).** When `forge_lens` is
   installed beside it, the footer every section's popup shares offers
   *One Lens…* (or *Close the Lens* while it's open), done on the idle
@@ -352,6 +355,76 @@ Tests: `pytest tests` (no Qt needed); the window itself, offscreen under
 Flame's Python: `PYTHONPATH=../forge-streams/src
 /opt/Autodesk/python/2027.1/bin/python3 tests/render_lens.py <out>
 [<segment lens state.json>]`.
+
+## Project Setup (`forge_setup.py`, 1.0.0)
+
+One window where each FORGE tool registers a *section* of setup, the way
+each registers an area into the one Lens. Ruled by Chris, 2026-12-03, from
+forge-converge's draft agreed with streams, courier and takes:
+
+- **Four layers**, shown in this order: **site** (once per install:
+  bridge, courier's posting, send colour; credentials, never in project
+  files), **user** (once per person), **project** (once per Flame
+  project: streams' binding, root, home and map first, then the tools'),
+  and **job** (each tool keeps its own jobs; a section only leads to them).
+- **One path authority: forge-streams' project map.** The host keeps no
+  paths and nothing of any tool's. A section reads and writes its own
+  tool's files and takes a path from streams' API, never from here. The
+  host orders the sections, shows which are ready and decides nothing.
+  `~/.forge_setup.json` holds only where the window was and which
+  sections were folded.
+- **The Lens's crash rules and plumbing**: `later`, `on_main`, `read` and
+  the window chrome are forge_lens's (≥ 0.8.8, else forge_setup will not
+  import). No timer: forge_hud's heartbeat, only while the window is up,
+  and only to notice the Flame project change.
+
+```python
+import forge_setup                      # guarded; pin the major, "1"
+
+forge_setup.register_section(
+    "converge.jobs",                    # "<distro>.<section>"; replaces by id
+    title="Converge",
+    layer="project",                    # site | user | project | job
+    state=state,                        # (ctx) -> (state, sentence) | None
+    build=build,                        # (parent, ctx) -> QWidget, on first open
+    refresh=refresh,                    # (widget, ctx) -> None; optional
+    after=("streams.project",))         # ids in the same layer it follows
+forge_setup.update("converge.jobs")     # my state changed: ask it, redraw
+forge_setup.read(fn, then, key=..., section="converge.jobs")
+forge_setup.button("New Job…", fn, primary=True)
+forge_setup.open() / close() / toggle() / is_open() / section_open(id)
+```
+
+- **`state(ctx)`** answers `("ready" | "needs" | "unused", "one sentence")`,
+  or `None` while it has nothing (shown *checking…*). It runs on Flame's
+  thread and **never touches disk**: it answers from what the section last
+  read. When it has nothing, or `ctx.asked` is `first`, `project` or
+  `refresh`, it starts one keyed `read()` and calls `update(id)` when that
+  lands. `ctx.asked == "update"` is that call coming back: answer, start
+  nothing. The host asks a section only the first time, on `update(id)`,
+  when the Flame project changes and on Refresh, so it can't loop.
+- **`ctx`** is `Ctx(project, asked)`: the Flame project's name and why
+  it's asked (`first`, `build`, `fold`, `update`, `project`, `refresh`).
+  No path, ever.
+- **The look**: the window carries the family sheet (`FORGE_SS` +
+  `LENS_SS`); a section sets no colours of its own. `button(...,
+  primary=True)` is its one ember action, the rest grey.
+- A section that raises anywhere (state, build, refresh, read) shows one
+  red line and counts as *failed*; nothing else stops. The next success
+  clears it.
+- A section never folded by the artist opens while it needs them, and is
+  folded once ready. Its widget is built the first time it opens.
+
+**The rail's row**, *Setup*, says how many sections need you, in the
+tone's colour: `2 need you` (amber), `1 failed` (crimson), `All set`
+(green), `checking…`. It is on the Timeline and Batch rails. Nothing opens
+the window but the artist: **FORGE › Project Setup…** on Flame's main menu,
+**Project Setup…** at the foot of every rail menu (forge_hud ≥ 1.12), and
+the Setup row's own menu.
+
+Tests: `pytest tests`; the window offscreen under Flame's Python:
+`QT_QPA_PLATFORM=offscreen /opt/Autodesk/python/2027.1/bin/python3
+tests/render_setup.py <out>`.
 
 ## Backlog
 
