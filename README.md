@@ -471,7 +471,7 @@ runs (a load or a rescan) it says what it did:
 `builtins.__dict__.setdefault("_forge_hooks", {})["forge-takes"] = {"on": False}`.
 **Before it sets `{"on": False}` on a rescan, a hook takes back whatever an
 earlier load registered**: `forge_hud.unregister(sid)` (≥ 1.14),
-`forge_lens.unregister_area(id)` and `forge_setup.unregister_section(id)`,
+`forge_hud.unlisten(cid)` for a heartbeat listener, `forge_lens.unregister_area(id)` and `forge_setup.unregister_section(id)`,
 each a no-op when absent. Then "Off" means absent, not just "not
 registered again". That marker lets the section tell a switch that has
 taken effect from one waiting: *Off after a rescan*, or, for a package already imported with no

@@ -998,7 +998,8 @@ else:
 # load or a rescan) says what it did:
 #       builtins.__dict__.setdefault("_forge_hooks", {})["forge-takes"] = {"on": False}
 # Before it marks itself off on a rescan, a hook takes back what an earlier
-# load registered -- forge_hud.unregister (>= 1.14), forge_lens.unregister_area,
+# load registered -- forge_hud.unregister (>= 1.14) and unlisten,
+# forge_lens.unregister_area,
 # forge_setup.unregister_section -- so "Off" means absent. The marker is how
 # this section tells a switch that has taken effect from one waiting for a
 # rescan. A rescan doesn't unload an imported package, so
