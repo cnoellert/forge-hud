@@ -249,7 +249,7 @@ def test_open_headless_is_none():
 
 def test_the_rail_finds_setup():
     import forge_hud
-    assert forge_hud.__version__ == "1.14.2"
+    assert forge_hud.__version__ == "1.14.3"
     assert forge_hud._setup() is fs
 
 
@@ -372,3 +372,39 @@ def test_a_project_change_seen_by_the_window_redraws_the_rail(monkeypatch):
     flame_on("three")
     fs._rail_row()                                # the rail draws itself
     assert drawn == [1]
+
+
+# --- one block per tool (Chris, 2026-12-03) -----------------------------------------
+
+def test_blocks_order_tools_project_converge_courier_whatever_loads_first():
+    reg("courier.setup", after=("streams.project", "converge.conforms"))
+    reg("converge.conforms", after=("streams.project",))
+    reg("streams.project")
+    reg("forge-hud.tools", "site")
+    assert fs.sections() == ["forge-hud.tools", "streams.project",
+                             "converge.conforms", "courier.setup"]
+
+
+def test_a_missing_after_is_ignored():
+    reg("courier.setup", after=("streams.project", "converge.conforms"))
+    reg("streams.project")
+    assert fs.sections() == ["streams.project", "courier.setup"]
+
+
+def test_layer_is_optional_and_project_by_default():
+    sec = Section(("ready", "ok"))
+    fs.register_section("courier.setup", "Courier", state=sec.state, build=sec.build)
+    assert fs._anchor()["sections"]["courier.setup"]["layer"] == "project"
+    with pytest.raises(TypeError):
+        fs.register_section("x.y", "X")
+
+
+def test_one_section_counts_once_whatever_its_parts():
+    reg("courier.setup", said=("needs", "sign in to Frame.io"))
+    reg("streams.project", said=("ready", "bound"))
+    assert fs.summary() == ("1 needs you", "warn")
+
+
+def test_scopes_in_words():
+    assert fs.SCOPES == {"site": "This machine", "user": "You",
+                         "project": "This project", "conform": "This conform"}

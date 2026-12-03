@@ -4,15 +4,19 @@
 # of setup, as each registers an area into the one Lens (forge_lens). Ruled
 # by Chris, 2026-12-03 ("go ahead"), from forge-converge's draft:
 #
-#   * four LAYERS, shown in this order and kept apart:
-#       site     once per install: bridge, courier's posting, send colour.
-#                Credentials live here, never in project files.
-#       user     once per person: courier's own.
-#       project  once per Flame project: streams' binding, root, home and
-#                frozen map first; the tools' project setup after it.
-#       conform  many per project: a conforming session in streams' one
-#                project (Chris, 2026-12-03: "rename everywhere"); each
-#                tool keeps its own, a section here only leads to them.
+#   * ONE BLOCK PER TOOL (Chris, 2026-12-03, "All of couriers settings
+#     should definitely be in a single place"; group by tool): Tools,
+#     Project (streams), Converge, Courier. A section that has parts of
+#     several scopes draws each with part(), which says its scope in words:
+#       site     "This machine": once per install. Credentials live here,
+#                never in project files.
+#       user     "You": once per person.
+#       project  "This project": once per Flame project.
+#       conform  "This conform": a conforming session in streams' one
+#                project (Chris, 2026-12-03: "rename everywhere").
+#     Until 1.3 the window was split by these LAYERS under SITE / USER /
+#     PROJECT / CONFORMS headings. layer= now only orders the blocks: by
+#     layer first, then by after=.
 #   * ONE PATH AUTHORITY: forge-streams' project map. This host keeps no
 #     paths, no binding, nothing of any tool's: a section reads and writes
 #     its own tool's files, and takes a path from streams' API, never from
@@ -31,17 +35,19 @@
 #   forge_setup.register_section(
 #       "converge.conforms",   # stable id: "<distro>.<section>"; replaces by id
 #       title="Converge",
-#       layer="project",       # one of LAYERS
+#       layer="project",       # optional, the default: orders blocks only
 #       state=state,           # (ctx) -> (state, sentence) | None
 #       build=build,           # (parent QWidget, ctx) -> QWidget
 #       refresh=refresh,       # (widget, ctx) -> None; optional
-#       after=("streams.project",))  # ids in the same layer this one follows
+#       after=("streams.project",))  # ids of the same layer this one follows
 #   forge_setup.unregister_section(section_id)
 #   forge_setup.update(section_id=None)    # my state changed: ask and redraw
 #   forge_setup.open() / close() / toggle() / is_open()
 #   forge_setup.read(fn, then, key=None, section=None)   # disk, off Flame's thread
 #   forge_setup.later(fn) / on_main(fn) / on_release(widget, fn)
 #   forge_setup.button(text, fn, primary=False)          # the family's buttons
+#   forge_setup.part(parent, "user")  # 1.3+: a part saying its scope ("You");
+#                                     # fill part.body (a QVBoxLayout)
 #
 # state(ctx) is asked on Flame's thread and must NEVER touch disk. It answers
 # from what the section last read: ("ready" | "needs" | "unused", one
@@ -74,7 +80,7 @@ from collections import namedtuple
 
 import forge_lens as _fl
 
-__version__ = "1.2.1"
+__version__ = "1.3.0"
 
 #: The forge_lens this host's plumbing and chrome need.
 LENS_AT_LEAST = (0, 8, 8)
@@ -95,10 +101,14 @@ if _version(getattr(_fl, "__version__", "0")) < LENS_AT_LEAST:
 
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".forge_setup.json")
 
-#: The layers, in the order the window shows them.
+#: The layers, in the order they place the blocks (1.3: no headings).
 LAYERS = ("site", "user", "project", "conform")
+#: The headings the window drew up to 1.2; kept for the major, not drawn.
 LAYER_TITLES = {"site": "SITE", "user": "USER", "project": "PROJECT",
                 "conform": "CONFORMS"}
+#: How a part says its scope: part(parent, "site") reads "This machine".
+SCOPES = {"site": "This machine", "user": "You", "project": "This project",
+          "conform": "This conform"}
 #: What a section's state() may answer.
 STATES = ("ready", "needs", "unused")
 #: Why state() and refresh() are asked.
@@ -173,10 +183,14 @@ def _project():
 
 # --- the registry -----------------------------------------------------------
 
-def register_section(section_id, title, layer, state, build, refresh=None, after=()):
-    """Add or replace a section. Safe at import time (no Qt is touched); a
-    second call with the same id swaps the callbacks, asks its state again
-    and rebuilds its widget in an open window."""
+def register_section(section_id, title, layer="project", state=None, build=None,
+                     refresh=None, after=()):
+    """Add or replace a section: one tool's block. Safe at import time (no
+    Qt is touched); a second call with the same id swaps the callbacks, asks
+    its state again and rebuilds its widget in an open window. *layer* only
+    orders the blocks (1.3): "project" unless a tool says otherwise."""
+    if state is None or build is None:
+        raise TypeError("register_section needs state= and build=")
     if layer not in LAYERS:
         raise ValueError("layer must be one of {0}, not {1!r}".format(LAYERS, layer))
     st = _anchor()
@@ -606,6 +620,7 @@ SETUP_SS = (
     "QLabel#layer { color: %(faint)s; font-size: 10px; font-weight: bold; "
     "  letter-spacing: 2px; }"
     "QLabel#said { font-size: 11px; }"
+    "QLabel#scope { color: %(faint)s; font-size: 10px; font-weight: bold; }"
 ) % {"faint": _fl.FAINT}
 
 
@@ -616,6 +631,26 @@ def button(text, fn, primary=False):
     btn.setStyleSheet(BTN_PRIMARY if primary else _fl.BTN_QUIET)
     btn.clicked.connect(lambda _c=False: later(fn))
     return btn
+
+
+def part(parent, scope):
+    """One part of a section's block, saying its *scope* in words: a key of
+    SCOPES ("site" reads "This machine", "user" "You", "project" "This
+    project", "conform" "This conform"), or words of the section's own.
+    Fill ``part.body``, a QVBoxLayout under the scope's line. *parent* is a
+    QWidget or a QLayout; a layout gets the part added to it."""
+    box = QtWidgets.QWidget(parent if isinstance(parent, QtWidgets.QWidget) else None)
+    box.setObjectName("part")
+    lay = QtWidgets.QVBoxLayout(box)
+    lay.setContentsMargins(0, 4, 0, 2)
+    lay.setSpacing(3)
+    words = SCOPES.get(scope, str(scope))
+    lay.addWidget(_fl._label(words, "scope"))
+    box.body = lay
+    box.scope = scope
+    if isinstance(parent, QtWidgets.QLayout):
+        parent.addWidget(box)
+    return box
 
 
 def _said_html(got):
@@ -826,8 +861,8 @@ else:
         # -- sections -------------------------------------------------------------
 
         def restack(self):
-            """Every section in order, under its layer's heading: frames kept,
-            headings drawn afresh."""
+            """Every section in order, one block per tool (1.3: no layer
+            headings, Chris 2026-12-03): frames kept, gaps drawn afresh."""
             st = _anchor()
             while self._stack.count():
                 item = self._stack.takeAt(0)
@@ -840,14 +875,9 @@ else:
             order = sections()
             self._empty.setVisible(not order)
             self._stack.addWidget(self._empty)
-            layer = None
             for sid in order:
-                sec = st["sections"][sid]
-                if sec["layer"] != layer:
-                    layer = sec["layer"]
-                    heading = _fl._label(LAYER_TITLES[layer], "layer")
-                    heading.setContentsMargins(0, 8 if sid != order[0] else 0, 0, 0)
-                    self._stack.addWidget(heading)
+                if sid != order[0]:
+                    self._stack.addSpacing(8)
                 frame = self.frames.get(sid)
                 if frame is None:
                     frame = _SectionFrame(self, sid)

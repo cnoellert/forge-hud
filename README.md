@@ -191,6 +191,8 @@ Flame's thread. A consumer meeting an older 1.x checks
   does. Still the one sanctioned `QTimer`, and nothing changes for the
   rail. A reload stops the old heartbeat (or a ≤ 1.9 dock's) and starts
   one with the new code.
+- **1.14.3** changes nothing in forge_hud itself: it versions the repo's
+  release with forge_setup 1.3.0 (Project Setup grouped by tool).
 - **1.14.2** changes nothing in forge_hud itself: it versions the repo's
   release with forge_setup 1.2.1 (the Setup row can't go stale).
 - **1.14.1** changes nothing in forge_hud itself: it versions the repo's
@@ -373,19 +375,22 @@ Flame's Python: `PYTHONPATH=../forge-streams/src
 /opt/Autodesk/python/2027.1/bin/python3 tests/render_lens.py <out>
 [<segment lens state.json>]`.
 
-## Project Setup (`forge_setup.py`, 1.2.1)
+## Project Setup (`forge_setup.py`, 1.3.0)
 
 One window where each FORGE tool registers a *section* of setup, the way
 each registers an area into the one Lens. Ruled by Chris, 2026-12-03, from
 forge-converge's draft agreed with streams, courier and takes:
 
-- **Four layers**, shown in this order: **site** (once per install:
-  bridge, courier's posting, send colour; credentials, never in project
-  files), **user** (once per person), **project** (once per Flame
-  project: streams' binding, root, home and map first, then the tools'),
-  and **conform** (a conforming session in streams' one project; each
-  tool keeps its own, a section only leads to them). Until 1.2.0 this
-  layer was called *job* (renamed with converge, Chris, 2026-12-03).
+- **One block per tool** (Chris, 2026-12-03: "All of couriers settings
+  should definitely be in a single place"): Tools, Project (streams),
+  Converge, Courier. A block whose settings have several scopes draws each
+  part with `forge_setup.part(parent, scope)`, which says the scope in
+  words: `site` is **This machine** (once per install; credentials live
+  here, never in project files), `user` **You**, `project` **This
+  project**, `conform` **This conform**. Up to 1.2 the window was split
+  by those four layers under SITE / USER / PROJECT / CONFORMS headings;
+  since 1.3 `layer=` only orders the blocks (by layer, then by `after=`)
+  and is optional, `"project"` by default.
 - **One path authority: forge-streams' project map.** The host keeps no
   paths and nothing of any tool's. A section reads and writes its own
   tool's files and takes a path from streams' API, never from here. The
@@ -403,16 +408,25 @@ import forge_setup                      # guarded; pin the major, "1"
 forge_setup.register_section(
     "converge.conforms",                # "<distro>.<section>"; replaces by id
     title="Converge",
-    layer="project",                    # site | user | project | conform
+    layer="project",                    # optional; orders blocks only
     state=state,                        # (ctx) -> (state, sentence) | None
     build=build,                        # (parent, ctx) -> QWidget, on first open
     refresh=refresh,                    # (widget, ctx) -> None; optional
-    after=("streams.project",))         # ids in the same layer it follows
+    after=("streams.project",))         # ids of the same layer it follows
 forge_setup.update("converge.conforms")  # my state changed: ask it, redraw
 forge_setup.read(fn, then, key=..., section="converge.conforms")
 forge_setup.button("New Conform…", fn, primary=True)
+you = forge_setup.part(layout, "user")  # 1.3+: "You" over part.body, a QVBoxLayout
 forge_setup.open() / close() / toggle() / is_open() / section_open(id)
 ```
+
+- **Order**: Tools (the `site` layer), then the `project` blocks by
+  `after=`. Streams names nothing, Converge `after=("streams.project",)`,
+  Courier `after=("streams.project", "converge.conforms")`. An id that
+  isn't registered (a tool switched off) is skipped, so the order holds
+  whichever hook loads first.
+- **One section per tool, counted once**: the rail's *N need you* counts
+  sections, not parts. A block says one state for all its parts.
 
 - **`state(ctx)`** answers `("ready" | "needs" | "unused", "one sentence")`,
   or `None` while it has nothing (shown *checking…*). It runs on Flame's
