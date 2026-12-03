@@ -356,7 +356,7 @@ Flame's Python: `PYTHONPATH=../forge-streams/src
 /opt/Autodesk/python/2027.1/bin/python3 tests/render_lens.py <out>
 [<segment lens state.json>]`.
 
-## Project Setup (`forge_setup.py`, 1.0.0)
+## Project Setup (`forge_setup.py`, 1.0.1)
 
 One window where each FORGE tool registers a *section* of setup, the way
 each registers an area into the one Lens. Ruled by Chris, 2026-12-03, from

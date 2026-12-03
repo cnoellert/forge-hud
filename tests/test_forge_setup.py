@@ -258,3 +258,23 @@ def test_the_rail_row_is_registered():
     fs._rail()
     sec = forge_hud._anchor()["sections"][fs.RAIL_ID]
     assert sec["title"] == "Setup" and sec["key"] is fs._project
+
+
+def test_first_ask_is_under_the_flame_project_not_none():
+    """converge.jobs filed its read under the project it was asked with: an
+    answer() before the host had looked at Flame asked under None."""
+    flame_on("WinterSales")
+    sec = reg("a", said=None)
+    fs.answer("a")
+    assert sec.asked[0] == fs.Ctx("WinterSales", "first")
+    assert fs._project_moved() is False         # seen, and the same
+
+
+def test_update_after_a_project_change_asks_everyone():
+    flame_on("One")
+    sec = reg("a", said=("ready", ""))
+    fs.answer("a")
+    flame_on("Two")
+    fs.update("a")
+    assert [c for c in sec.asked if c.asked == "project"] == [fs.Ctx("Two", "project")]
+    assert sec.asked[-1] == fs.Ctx("Two", "update")

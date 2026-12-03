@@ -72,7 +72,7 @@ from collections import namedtuple
 
 import forge_lens as _fl
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 #: The forge_lens this host's plumbing and chrome need.
 LENS_AT_LEAST = (0, 8, 8)
@@ -261,6 +261,10 @@ def _ask(section_id, asked):
     sec = st["sections"].get(section_id)
     if sec is None:
         return None
+    if not st["seen"]:
+        # never asked under a project yet: not under None, or a section
+        # files its read where the next ask won't look
+        st["project"], st["seen"] = _project(), True
     try:
         said = sec["state"](Ctx(st["project"], asked))
         if said is None:
@@ -318,6 +322,7 @@ def update(section_id=None):
     """*section_id*'s state changed (None: every section's): ask state()
     again, redraw it, and the rail's line. Flame's thread."""
     st = _anchor()
+    _project_moved()              # a read landing after a project change
     ids = sections() if section_id is None else [section_id]
     win = st.get("window")
     for sid in ids:
