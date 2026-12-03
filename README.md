@@ -369,7 +369,7 @@ Flame's Python: `PYTHONPATH=../forge-streams/src
 /opt/Autodesk/python/2027.1/bin/python3 tests/render_lens.py <out>
 [<segment lens state.json>]`.
 
-## Project Setup (`forge_setup.py`, 1.1.0)
+## Project Setup (`forge_setup.py`, 1.1.1)
 
 One window where each FORGE tool registers a *section* of setup, the way
 each registers an area into the one Lens. Ruled by Chris, 2026-12-03, from
@@ -457,8 +457,10 @@ it reads files beside the hooks, off Flame's thread:
   "when": {"take_paths": true}, "name": "batch_name", "says": "Take streams on"}`.
   The rule is every file the glob finds under the open Flame project's
   setups folder whose keys all equal `when`, named by `name`.
-- **`forge_release.json`**: the release, `{"tools": {name: {"version",
-  "commit"}}}`. A tool whose note differs is flagged.
+- **`forge_release.json`**: the release, written by forge-federation's
+  installer after an install: `{"forge_release": 1, "name": "2026.12.03",
+  "tools": {name: {"version", "commit"}}}`. A tool whose note differs is
+  flagged. Commits compare however short either is spelled (7 hex or 40).
 
 **Always on**: forge-streams (the base) and forge-hud (the shared ground).
 **Switchable**: takes, converge, courier.

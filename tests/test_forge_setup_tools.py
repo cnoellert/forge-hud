@@ -242,3 +242,28 @@ def test_tools_section_is_registered_in_the_site_layer():
     importlib.reload(fs)
     sec = fs._anchor()["sections"][fs.TOOLS_ID]
     assert sec["layer"] == "site" and sec["title"] == "Tools"
+
+
+def test_release_as_the_federation_writes_it(hooks):
+    """forge-federation PR #1: a name, and 40-hex commits a note may spell
+    short."""
+    full = "49a7281" + "0" * 33
+    write(os.path.join(hooks, fs.RELEASE_FILE),
+          {"forge_release": 1, "name": "2026.12.03",
+           "tools": {"forge-hud": {"version": "1.14.0", "commit": full},
+                     "forge-takes": {"version": "0.78.0", "commit": "f" * 40}}})
+    note(str(hooks), "forge-streams")
+    note(str(hooks), "forge-hud", version="1.14.0", commit="49a7281")
+    note(str(hooks), "forge-takes", version="0.78.0", commit="e" * 40)
+    snap = fs.survey(str(hooks))
+    assert snap["release"][fs.RELEASE_NAME] == "2026.12.03"
+    rows = fs.tool_rows(snap, loaded(forge_streams=True, forge_takes=True))
+    assert [r["name"] for r in rows] == list(fs.TOOLS)          # the name is no tool
+    assert not row(rows, "forge-hud")["differs"]               # short = long
+    assert row(rows, "forge-takes")["differs"]                 # another commit
+
+
+def test_same_commit():
+    assert fs._same_commit("49A7281", "49a7281" + "c" * 33)
+    assert not fs._same_commit("49a7281", "49a7282" + "c" * 33)
+    assert not fs._same_commit("49a", "49a7281")               # too short to tell

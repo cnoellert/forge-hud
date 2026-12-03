@@ -73,7 +73,7 @@ from collections import namedtuple
 
 import forge_lens as _fl
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 #: The forge_lens this host's plumbing and chrome need.
 LENS_AT_LEAST = (0, 8, 8)
@@ -1023,6 +1023,8 @@ HUD_MODULES = ("forge_hud", "forge_lens", "forge_setup")
 SITE_FILE = "forge_site.json"
 INSTALLED_DIR = "forge_installed"
 RELEASE_FILE = "forge_release.json"
+#: Where read_release keeps the release's own name (no tool is called this).
+RELEASE_NAME = ""
 #: Where the hooks are: beside this file, unless a test says otherwise.
 HOOKS_DIR = None
 APPLY = "Rescan Python Hooks or restart Flame to apply."
@@ -1030,7 +1032,8 @@ APPLY = "Rescan Python Hooks or restart Flame to apply."
 OFF_SAYS = {
     "forge-takes": ("A batch with Take streams on, rendered with takes off, renders "
                     "straight into the delivery clip."),
-    "forge-converge": "Off here, converge doesn't check publishes on this workstation.",
+    "forge-converge": ("Off here: no FORGE > Converge menus, no CONVERGE row, and Publish "
+                       "doesn't line up or rebuild converge's edits on this workstation."),
     "forge-courier": "Off here, courier's publish hooks and sends don't run on this workstation.",
 }
 _VERSION = re.compile(r"""^__version__\s*=\s*["']([^"']+)["']""", re.M)
@@ -1087,8 +1090,10 @@ def read_notes(folder):
 
 
 def read_release(folder):
-    """{name: {"version", "commit"}} from the release beside the hooks, or
-    None. A tool's entry may be a version string. Disk."""
+    """{name: {"version", "commit"}} from the release beside the hooks
+    (forge-federation's installer writes it after an install), or None. A
+    tool's entry may be a version string; the release's own name is under
+    RELEASE_NAME. Disk."""
     try:
         found = _json(os.path.join(folder, RELEASE_FILE))
     except Exception:
@@ -1096,7 +1101,7 @@ def read_release(folder):
     tools = found.get("tools") if isinstance(found, dict) else None
     if not isinstance(tools, dict):
         return None
-    out = {}
+    out = {RELEASE_NAME: str(found.get("name") or "")}
     for name, entry in tools.items():
         if isinstance(entry, dict):
             out[name] = {"version": entry.get("version"), "commit": entry.get("commit")}
@@ -1194,7 +1199,7 @@ def tool_rows(snap, loaded):
     """One row per tool: known ones in TOOLS' order, then any other a note
     names."""
     notes, release = snap["notes"], snap["release"] or {}
-    names = list(TOOLS) + sorted(n for n in notes if n not in TOOLS)
+    names = list(TOOLS) + sorted(n for n in notes if n not in TOOLS and n != RELEASE_NAME)
     rows = []
     for name in names:
         note = notes.get(name) or {}
@@ -1208,7 +1213,7 @@ def tool_rows(snap, loaded):
             version = snap["hud_files"].get("forge_hud")
         differs = bool(want) and (
             (want.get("version") and version and want["version"] != version)
-            or (want.get("commit") and commit and want["commit"] != commit))
+            or (want.get("commit") and commit and not _same_commit(want["commit"], commit)))
         installed = bool(note) or is_loaded or (
             name == "forge-hud" and any(snap["hud_files"].values()))
         stale = []
@@ -1224,6 +1229,13 @@ def tool_rows(snap, loaded):
                      "relied": snap["relied"].get(name),
                      "marked": name in loaded.get("marked", ())})
     return rows
+
+
+def _same_commit(a, b):
+    """One commit, however short either is spelled (7 hex or all 40)."""
+    a, b = str(a).strip().lower(), str(b).strip().lower()
+    n = min(len(a), len(b))
+    return n >= 7 and a[:n] == b[:n]
 
 
 def _names(rows):
@@ -1436,6 +1448,8 @@ else:
         if snap["release"] is None:
             w.grid.addWidget(_fl._label("No release beside the hooks: versions aren't checked.",
                                         "faint", wrap=True))
+        elif snap["release"].get(RELEASE_NAME):
+            w.grid.addWidget(_fl._label("Release " + snap["release"][RELEASE_NAME], "faint"))
 
     def _clear_layout(lay):
         while lay.count():
