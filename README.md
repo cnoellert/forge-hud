@@ -191,6 +191,8 @@ Flame's thread. A consumer meeting an older 1.x checks
   does. Still the one sanctioned `QTimer`, and nothing changes for the
   rail. A reload stops the old heartbeat (or a ≤ 1.9 dock's) and starts
   one with the new code.
+- **1.14.2** changes nothing in forge_hud itself: it versions the repo's
+  release with forge_setup 1.2.1 (the Setup row can't go stale).
 - **1.14.1** changes nothing in forge_hud itself: it versions the repo's
   release with forge_setup 1.2.0 (the *job* layer renamed *conform*).
 - **`unregister(sid)` (1.14.0).** Takes a row back: a tool switched off in
@@ -371,7 +373,7 @@ Flame's Python: `PYTHONPATH=../forge-streams/src
 /opt/Autodesk/python/2027.1/bin/python3 tests/render_lens.py <out>
 [<segment lens state.json>]`.
 
-## Project Setup (`forge_setup.py`, 1.2.0)
+## Project Setup (`forge_setup.py`, 1.2.1)
 
 One window where each FORGE tool registers a *section* of setup, the way
 each registers an area into the one Lens. Ruled by Chris, 2026-12-03, from
@@ -434,7 +436,11 @@ forge_setup.open() / close() / toggle() / is_open() / section_open(id)
 
 **The rail's row**, *Setup*, says how many sections need you, in the
 tone's colour: `2 need you` (amber), `1 failed` (crimson), `All set`
-(green), `checking…`. It is on by default on the Timeline and Batch rails,
+(green), `checking…`. Its `key` is the project and that line worked out
+from the answers as they stand, asking nobody (1.2.1), so the heartbeat
+redraws it within a beat whenever an answer moved by a path that didn't
+redraw it. Before, it could keep saying `1 needs you` with two sections
+needing you (courier, 2026-12-03). It is on by default on the Timeline and Batch rails,
 as a *companion* (forge_hud ≥ 1.13): drawn only beside another row, it never
 brings back a rail the artist hid (Chris, 2026-12-03). On an older rail it
 is off by default instead. Nothing opens
