@@ -249,7 +249,7 @@ def test_open_headless_is_none():
 
 def test_the_rail_finds_setup():
     import forge_hud
-    assert forge_hud.__version__ == "1.13.0"
+    assert forge_hud.__version__ == "1.14.0"
     assert forge_hud._setup() is fs
 
 
@@ -313,3 +313,16 @@ def test_a_companion_alone_never_brings_the_rail_up(monkeypatch):
         st["sections"].clear()
         st["sections"].update(saved[0])
         st["order"][:] = saved[1]
+
+
+def test_a_switched_off_tool_takes_its_row_back():
+    """forge-takes, 2026-12-03: after a switch-off and a rescan its hook
+    registers nothing, but the row an earlier load made stayed until a
+    restart. unregister() takes it back; unknown ids are a no-op."""
+    import forge_hud
+    forge_hud.register("takes_t", "Take", lambda: {}, lambda m, q: None, default_enabled=True)
+    assert "takes_t" in forge_hud._anchor()["order"]
+    forge_hud.unregister("takes_t")
+    assert "takes_t" not in forge_hud._anchor()["order"]
+    assert "takes_t" not in forge_hud._anchor()["sections"]
+    forge_hud.unregister("never_there")

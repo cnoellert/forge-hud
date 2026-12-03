@@ -997,8 +997,11 @@ else:
 # reads the switch BEFORE it imports its package, and each time it runs (a
 # load or a rescan) says what it did:
 #       builtins.__dict__.setdefault("_forge_hooks", {})["forge-takes"] = {"on": False}
-# That is how this section tells a switch that has taken effect from one
-# waiting for a rescan. A rescan doesn't unload an imported package, so
+# Before it marks itself off on a rescan, a hook takes back what an earlier
+# load registered -- forge_hud.unregister (>= 1.14), forge_lens.unregister_area,
+# forge_setup.unregister_section -- so "Off" means absent. The marker is how
+# this section tells a switch that has taken effect from one waiting for a
+# rescan. A rescan doesn't unload an imported package, so
 # without the marker it falls back to "<package> in sys.modules", which only
 # a restart clears.
 

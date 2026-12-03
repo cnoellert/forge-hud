@@ -122,7 +122,7 @@
 import json
 import os
 
-__version__ = "1.13.0"
+__version__ = "1.14.0"
 
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".forge_hud.json")
 
@@ -468,6 +468,27 @@ def register(sid, title, refresh, menu, default_enabled=False,
             dock.rebuild()
         except Exception:
             pass
+
+
+def unregister(sid):
+    """Remove a section's row (1.14.0+): a tool switched off by the site
+    (forge_setup's Tools) takes back, on the rescan that finds it off, the
+    row an earlier load registered -- else the row stays until a restart,
+    calling into a package that should be absent. Its enabled state is
+    kept, for when it is switched on again. A no-op for an unknown id."""
+    st = _anchor()
+    st["sections"].pop(sid, None)
+    if sid in st["order"]:
+        st["order"].remove(sid)
+    dock = st.get("dock")
+    if dock is None:
+        return
+    try:
+        dock.rebuild()
+        if not any(_leads(s) for s in st["order"]):
+            dock.hide()
+    except Exception:
+        pass
 
 
 def _leads(sid):

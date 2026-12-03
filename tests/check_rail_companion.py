@@ -64,4 +64,7 @@ tab[0] = "Timeline"
 assert shown() == (False, []), "a tab change brought a hidden rail back"
 fh.show("streams")
 assert shown() == (True, ["setup", "streams"]), shown()
+fh.unregister("streams")                 # a tool switched off, on its rescan
+assert shown() == (False, []), "an unregistered row left the rail up"
+assert "streams" not in fh._anchor()["sections"]
 print("companion: ok")

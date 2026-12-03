@@ -191,6 +191,12 @@ Flame's thread. A consumer meeting an older 1.x checks
   does. Still the one sanctioned `QTimer`, and nothing changes for the
   rail. A reload stops the old heartbeat (or a ≤ 1.9 dock's) and starts
   one with the new code.
+- **`unregister(sid)` (1.14.0).** Takes a row back: a tool switched off in
+  Project Setup's Tools unregisters, on the rescan that finds it off, the row
+  an earlier load registered (with `forge_lens.unregister_area` and
+  `forge_setup.unregister_section` for the rest). Without it the row stayed
+  until a restart, calling into a package that should be absent. Its
+  enabled state is kept for when it's switched on again.
 - **Companion rows (1.13.0).** `register(..., companion=True)`: the row is
   drawn only on a tab where another, non-companion row is, and never brings
   the rail up by itself, so a rail the artist hid stays hidden. forge_setup's
@@ -463,8 +469,12 @@ it reads files beside the hooks, off Flame's thread:
 **A hook reads the switch before it imports its package.** Each time it
 runs (a load or a rescan) it says what it did:
 `builtins.__dict__.setdefault("_forge_hooks", {})["forge-takes"] = {"on": False}`.
-That marker lets the section tell a switch that has taken effect from one
-waiting: *Off after a rescan*, or, for a package already imported with no
+**Before it sets `{"on": False}` on a rescan, a hook takes back whatever an
+earlier load registered**: `forge_hud.unregister(sid)` (≥ 1.14),
+`forge_lens.unregister_area(id)` and `forge_setup.unregister_section(id)`,
+each a no-op when absent. Then "Off" means absent, not just "not
+registered again". That marker lets the section tell a switch that has
+taken effect from one waiting: *Off after a rescan*, or, for a package already imported with no
 marker, *Off after a restart*, since a rescan doesn't unload it. It also
 flags forge-hud's own modules when the files are newer than what's running.
 
