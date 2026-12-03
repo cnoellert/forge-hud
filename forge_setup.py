@@ -73,7 +73,7 @@ from collections import namedtuple
 
 import forge_lens as _fl
 
-__version__ = "1.0.2"
+__version__ = "1.1.1"
 
 #: The forge_lens this host's plumbing and chrome need.
 LENS_AT_LEAST = (0, 8, 8)
@@ -965,6 +965,550 @@ else:
             if self.isVisible():
                 _fl._onto_its_screen(self)
                 self.remember()                      # a system move sends no release
+
+
+# --- the Tools section: forge-hud's own, in the site layer -------------------
+# Which FORGE tools this workstation has, at what version against the
+# release, and which are switched off [Chris, 2026-12-03: "yes to all three,
+# go with (b)"]. Off means absent: a tool switched off registers nothing in
+# Flame, from the next Rescan Python Hooks or restart. The section never
+# imports a tool -- importing a hook is what registers it -- it reads files
+# beside the hooks:
+#
+#   forge_site.json            the switches, written by the federation
+#                              installer and by this section only. A tool is
+#                              off only when its "on" is false: no file, a
+#                              tool not named, or a file that can't be read
+#                              all mean on.
+#   forge_installed/<tool>.json  each installer's note: name, version,
+#                              commit, source, installed_at, by; and, for a
+#                              tool a project can rely on (takes), the rule
+#                              that finds what relies on it:
+#       "relied_on": {"under": "setups", "glob": "forge_takes/*/current/manifest.json",
+#                     "when": {"take_paths": true}, "name": "batch_name",
+#                     "says": "Take streams on"}
+#                              -- each file the glob finds under the open
+#                              Flame project's setups folder whose keys all
+#                              equal "when", named by "name" (else its
+#                              store's folder). Unreadable files are skipped.
+#   forge_release.json         the release the federation installer placed.
+#
+# Always on: forge-streams (the base) and forge-hud (this ground). A hook
+# reads the switch BEFORE it imports its package, and each time it runs (a
+# load or a rescan) says what it did:
+#       builtins.__dict__.setdefault("_forge_hooks", {})["forge-takes"] = {"on": False}
+# Before it marks itself off on a rescan, a hook takes back what an earlier
+# load registered -- forge_hud.unregister (>= 1.14) and unlisten,
+# forge_lens.unregister_area,
+# forge_setup.unregister_section -- so "Off" means absent. The marker is how
+# this section tells a switch that has taken effect from one waiting for a
+# rescan. A rescan doesn't unload an imported package, so
+# without the marker it falls back to "<package> in sys.modules", which only
+# a restart clears.
+
+import datetime  # noqa: E402
+import getpass  # noqa: E402
+import re  # noqa: E402
+
+TOOLS_ID = "forge-hud.tools"
+#: The federation's tools, by repo name, in the order the section lists them.
+TOOLS = ("forge-streams", "forge-hud", "forge-takes", "forge-converge", "forge-courier")
+ALWAYS_ON = ("forge-streams", "forge-hud")
+#: The package each tool's hook imports when it is on.
+PACKAGES = {"forge-streams": "forge_streams", "forge-hud": "forge_setup",
+            "forge-takes": "forge_takes", "forge-converge": "forge_converge",
+            "forge-courier": "forge_courier"}
+#: forge-hud's three modules, always installed together.
+HUD_MODULES = ("forge_hud", "forge_lens", "forge_setup")
+SITE_FILE = "forge_site.json"
+INSTALLED_DIR = "forge_installed"
+RELEASE_FILE = "forge_release.json"
+#: Where read_release keeps the release's own name (no tool is called this).
+RELEASE_NAME = ""
+#: Where the hooks are: beside this file, unless a test says otherwise.
+HOOKS_DIR = None
+APPLY = "Rescan Python Hooks or restart Flame to apply."
+#: What switching a tool off costs, said before (takes) or beside (the rest).
+OFF_SAYS = {
+    "forge-takes": ("A batch with Take streams on, rendered with takes off, renders "
+                    "straight into the delivery clip."),
+    "forge-converge": ("Off here: no FORGE > Converge menus, no CONVERGE row, and Publish "
+                       "doesn't line up or rebuild converge's edits on this workstation."),
+    "forge-courier": "Off here, courier's publish hooks and sends don't run on this workstation.",
+}
+_VERSION = re.compile(r"""^__version__\s*=\s*["']([^"']+)["']""", re.M)
+
+
+def hooks_dir():
+    return HOOKS_DIR or os.path.dirname(os.path.abspath(__file__))
+
+
+def _json(path):
+    with builtins.open(path) as fh:
+        return json.load(fh)
+
+
+def read_site(folder):
+    """The switches: {"tools": {name: {...}}, "error": str | None}. Disk."""
+    path = os.path.join(folder, SITE_FILE)
+    if not os.path.exists(path):
+        return {"tools": {}, "error": None}
+    try:
+        found = _json(path)
+        tools = found.get("tools") if isinstance(found, dict) else None
+        if not isinstance(tools, dict):
+            raise ValueError("no tools in it")
+        return {"tools": tools, "error": None}
+    except Exception as exc:
+        return {"tools": {}, "error": "{0} can't be read ({1})".format(SITE_FILE, exc)}
+
+
+def is_on(site, name):
+    """Off only when the site file says "on": false for *name*."""
+    entry = (site or {}).get("tools", {}).get(name)
+    return not (isinstance(entry, dict) and entry.get("on") is False)
+
+
+def read_notes(folder):
+    """Each installer's note, by tool name. Disk."""
+    where = os.path.join(folder, INSTALLED_DIR)
+    notes = {}
+    try:
+        names = sorted(os.listdir(where))
+    except OSError:
+        return notes
+    for leaf in names:
+        if not leaf.endswith(".json"):
+            continue
+        try:
+            note = _json(os.path.join(where, leaf))
+        except Exception:
+            continue
+        if isinstance(note, dict):
+            notes[str(note.get("name") or leaf[:-5])] = note
+    return notes
+
+
+def read_release(folder):
+    """{name: {"version", "commit"}} from the release beside the hooks
+    (forge-federation's installer writes it after an install), or None. A
+    tool's entry may be a version string; the release's own name is under
+    RELEASE_NAME. Disk."""
+    try:
+        found = _json(os.path.join(folder, RELEASE_FILE))
+    except Exception:
+        return None
+    tools = found.get("tools") if isinstance(found, dict) else None
+    if not isinstance(tools, dict):
+        return None
+    out = {RELEASE_NAME: str(found.get("name") or "")}
+    for name, entry in tools.items():
+        if isinstance(entry, dict):
+            out[name] = {"version": entry.get("version"), "commit": entry.get("commit")}
+        else:
+            out[name] = {"version": str(entry), "commit": None}
+    return out
+
+
+def file_version(path):
+    """The ``__version__`` written in a module file, or None. Disk."""
+    try:
+        with builtins.open(path) as fh:
+            found = _VERSION.search(fh.read())
+        return found.group(1) if found else None
+    except Exception:
+        return None
+
+
+def relied_on(note, places):
+    """What relies on a tool in the open project, by its note's rule
+    (above): {"items": [names] | None, "says": str}. None items: nothing
+    known (no rule, no folder, nothing readable). Disk."""
+    spec = (note or {}).get("relied_on")
+    if not isinstance(spec, dict) or not spec.get("glob"):
+        return None
+    says = str(spec.get("says") or "relies on it")
+    base = (places or {}).get(spec.get("under") or "setups")
+    if not base or not os.path.isdir(base):
+        return {"items": None, "says": says}
+    import glob as _glob                # noqa: PLC0415
+    when = spec.get("when") if isinstance(spec.get("when"), dict) else {}
+    out = []
+    for found in sorted(_glob.glob(os.path.join(base, spec["glob"]))):
+        try:
+            data = _json(found)
+        except Exception:
+            continue
+        if isinstance(data, dict) and all(data.get(k) == v for k, v in when.items()):
+            out.append(str(data.get(spec.get("name") or "name")
+                           or os.path.basename(os.path.dirname(os.path.dirname(found)))))
+    return {"items": out, "says": says}
+
+
+def places_now():
+    """The open Flame project's folders a rule may be "under": Flame's
+    thread, getters only."""
+    out = {}
+    try:
+        import flame                    # noqa: PLC0415
+        project = getattr(flame, "project", None) or getattr(flame, "projects", None)
+        setups = project.current_project.setups_folder
+        out["setups"] = str(getattr(setups, "get_value", lambda: setups)())
+    except Exception:
+        pass
+    try:
+        from forge_streams import api   # noqa: PLC0415 - streams is always on
+        root = api.current_root()       # cached by streams: no disk
+        if root:
+            out["root"] = str(root)
+    except Exception:
+        pass
+    return out
+
+
+def survey(folder, places=None):
+    """Everything the section shows, read from disk: off Flame's thread.
+    *places* is places_now(), taken on Flame's thread."""
+    notes = read_notes(folder)
+    return {"site": read_site(folder), "notes": notes, "release": read_release(folder),
+            "hud_files": {m: file_version(os.path.join(folder, m + ".py")) for m in HUD_MODULES},
+            "relied": {name: relied_on(note, places) for name, note in notes.items()},
+            "places": dict(places or {})}
+
+
+def loaded_now():
+    """Which tools Flame has loaded, and forge-hud's modules' running
+    versions. Flame's thread: no disk."""
+    running = {}
+    for mod in HUD_MODULES:
+        found = sys.modules.get(mod)
+        running[mod] = getattr(found, "__version__", None) if found is not None else None
+    marks = getattr(builtins, "_forge_hooks", None) or {}
+    tools = {}
+    for name in set(TOOLS) | set(PACKAGES):
+        mark = marks.get(name)
+        if isinstance(mark, dict) and "on" in mark:
+            tools[name] = bool(mark["on"])
+        else:
+            tools[name] = PACKAGES.get(name, name.replace("-", "_")) in sys.modules
+    tools["forge-hud"] = True           # this very module is running
+    return {"tools": tools, "hud": running, "marked": set(marks)}
+
+
+def tool_rows(snap, loaded):
+    """One row per tool: known ones in TOOLS' order, then any other a note
+    names."""
+    notes, release = snap["notes"], snap["release"] or {}
+    names = list(TOOLS) + sorted(n for n in notes if n not in TOOLS and n != RELEASE_NAME)
+    rows = []
+    for name in names:
+        note = notes.get(name) or {}
+        on = is_on(snap["site"], name) or name in ALWAYS_ON
+        is_loaded = loaded["tools"].get(name)
+        if is_loaded is None:
+            is_loaded = name.replace("-", "_") in sys.modules
+        want = release.get(name)
+        version, commit = note.get("version"), note.get("commit")
+        if name == "forge-hud" and not version:
+            version = snap["hud_files"].get("forge_hud")
+        differs = bool(want) and (
+            (want.get("version") and version and want["version"] != version)
+            or (want.get("commit") and commit and not _same_commit(want["commit"], commit)))
+        installed = bool(note) or is_loaded or (
+            name == "forge-hud" and any(snap["hud_files"].values()))
+        stale = []
+        if name == "forge-hud":
+            stale = [m for m in HUD_MODULES
+                     if snap["hud_files"].get(m) and loaded["hud"].get(m)
+                     and snap["hud_files"][m] != loaded["hud"][m]]
+        pending = installed and (on != is_loaded or bool(stale))
+        rows.append({"name": name, "note": bool(note), "installed": installed,
+                     "version": version, "commit": commit, "release": want,
+                     "differs": bool(differs), "on": on, "switchable": name not in ALWAYS_ON,
+                     "loaded": is_loaded, "pending": pending, "stale": stale,
+                     "relied": snap["relied"].get(name),
+                     "marked": name in loaded.get("marked", ())})
+    return rows
+
+
+def _same_commit(a, b):
+    """One commit, however short either is spelled (7 hex or all 40)."""
+    a, b = str(a).strip().lower(), str(b).strip().lower()
+    n = min(len(a), len(b))
+    return n >= 7 and a[:n] == b[:n]
+
+
+def _names(rows):
+    return ", ".join(r["name"] for r in rows)
+
+
+def tools_said(snap, loaded):
+    """The section's (state, sentence)."""
+    rows = tool_rows(snap, loaded)
+    if snap["site"].get("error"):
+        return "needs", snap["site"]["error"] + ": every tool counts as on."
+    streams = rows[0]
+    if not streams["installed"]:
+        return "needs", "forge-streams isn't installed, and every tool rests on it."
+    pending = [r for r in rows if r["pending"]]
+    if pending:
+        return "needs", "{0}: {1}".format(_names(pending), _apply(pending))
+    differs = [r for r in rows if r["differs"]]
+    if differs:
+        return "needs", "{0} differ{1} from the release.".format(
+            _names(differs), "s" if len(differs) == 1 else "")
+    here = [r for r in rows if r["installed"]]
+    off = [r for r in here if not r["on"]]
+    line = "{0} tool{1} on".format(len(here) - len(off), "" if len(here) - len(off) == 1 else "s")
+    if off:
+        line += "; off: " + _names(off)
+    return "ready", line + "."
+
+
+def _apply(rows):
+    """What takes a switch into effect: a package already imported, with no
+    hook marker to say it stood down, goes only with a restart."""
+    if any(r["loaded"] and not r["on"] and not r["marked"] for r in rows):
+        return "restart Flame to apply."
+    return APPLY[0].lower() + APPLY[1:]
+
+
+def _now():
+    return datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def write_switch(folder, name, on, by=None, at=None):
+    """Switch *name* on or off in forge_site.json, keeping everything else
+    in it: written whole to a temp file, then renamed over. Disk, off
+    Flame's thread. An unreadable file is not overwritten."""
+    if name in ALWAYS_ON:
+        raise ValueError("{0} is always on".format(name))
+    path = os.path.join(folder, SITE_FILE)
+    found = {"forge_site": 1, "tools": {}}
+    if os.path.exists(path):
+        found = _json(path)             # raises: never write over what we can't read
+        if not isinstance(found, dict):
+            raise ValueError("{0} isn't an object".format(SITE_FILE))
+        found.setdefault("forge_site", 1)
+        if not isinstance(found.get("tools"), dict):
+            found["tools"] = {}
+    entry = dict(found["tools"].get(name) or {})
+    entry.update({"on": bool(on), "by": by or getpass.getuser(), "at": at or _now()})
+    found["tools"][name] = entry
+    temp = "{0}.{1}.tmp".format(path, os.getpid())
+    with builtins.open(temp, "w") as fh:
+        json.dump(found, fh, indent=1, sort_keys=True)
+        fh.write("\n")
+    os.replace(temp, path)
+    return found
+
+
+# -- the section's callbacks --------------------------------------------------
+
+_TOOLS = {"snap": None, "project": None, "busy": False, "asking": None, "said": None}
+
+
+def _tools_read(then=None):
+    """A survey, off Flame's thread; the section asked again when it lands."""
+    places = places_now()
+    folder = hooks_dir()
+
+    def landed(snap):
+        _TOOLS["snap"] = snap
+        if then is not None:
+            then(snap)
+        update(TOOLS_ID)
+
+    read(lambda: survey(folder, places), landed, key=TOOLS_ID, section=TOOLS_ID)
+
+
+def _tools_state(ctx):
+    if ctx.asked != "update" and (_TOOLS["snap"] is None or ctx.asked in
+                                  ("first", "project", "refresh")
+                                  or _TOOLS["project"] != ctx.project):
+        _TOOLS["project"] = ctx.project
+        _tools_read()
+    if _TOOLS["snap"] is None:
+        return None
+    return tools_said(_TOOLS["snap"], loaded_now())
+
+
+def _switch(name, on):
+    """Write the switch, off Flame's thread, then read everything again."""
+    if _TOOLS["busy"]:
+        return
+    _TOOLS["busy"], _TOOLS["asking"] = True, None
+    folder = hooks_dir()
+    places = places_now()
+
+    def work():
+        try:
+            write_switch(folder, name, on)
+        finally:
+            _TOOLS["busy"] = False
+        return survey(folder, places)
+
+    def landed(snap):
+        _TOOLS["snap"] = snap
+        _TOOLS["said"] = name
+        update(TOOLS_ID)
+
+    _TOOLS["busy"] = True
+    read(work, landed, key=TOOLS_ID, section=TOOLS_ID)
+    update(TOOLS_ID)
+
+
+def _turn(name, on):
+    """A switch clicked: takes asks first (Chris's (b)); the rest switch."""
+    if not on and name == "forge-takes":
+        _TOOLS["asking"] = name
+        update(TOOLS_ID)
+        return
+    _switch(name, on)
+
+
+def _keep(name):
+    _TOOLS["asking"] = None
+    update(TOOLS_ID)
+
+
+def _confirm_text(row, project):
+    found = row.get("relied") or {}
+    relied, says = found.get("items"), found.get("says") or "Take streams on"
+    where = "In {0}".format(project) if project else "In the open project"
+    if relied:
+        named = ", ".join(relied[:6]) + (" and {0} more".format(len(relied) - 6)
+                                        if len(relied) > 6 else "")
+        first = "{0}, {1} ha{2} {3}: {4}.".format(
+            where, "this batch" if len(relied) == 1 else "these batches",
+            "s" if len(relied) == 1 else "ve", says, named)
+    elif relied is None:
+        first = "{0}, which batches have {1} isn't known here.".format(where, says)
+    else:
+        first = "{0}, no batch has {1}.".format(where, says)
+    return " ".join([
+        "Turn takes off on this workstation?", first, OFF_SAYS["forge-takes"],
+        "Other projects on this workstation may rely on takes too.",
+        "Restart Flame to apply."])
+
+
+def _version_text(row):
+    if not row["installed"]:
+        return "not installed"
+    parts = [row["version"] or "version unknown"]
+    if row["commit"]:
+        parts.append(str(row["commit"])[:7])
+    if not row["note"] and row["name"] != "forge-hud":
+        parts.append("no installer note")
+    return " · ".join(parts)
+
+
+def _status_text(row):
+    if not row["installed"]:
+        return "", "neutral"
+    if not row["switchable"]:
+        word = "Always on"
+    else:
+        word = "On" if row["on"] else "Off"
+    if row["pending"]:
+        if row["stale"]:
+            return "Newer files: " + APPLY, "warn"
+        if row["loaded"] and not row["on"] and not row["marked"]:
+            return word + " after a restart", "warn"
+        return word + " after a rescan", "warn"
+    return word, ("good" if row["on"] else "neutral")
+
+
+if QtWidgets is None:
+    def _tools_build(parent, ctx):
+        return None
+else:
+    def _tools_build(parent, ctx):
+        w = QtWidgets.QWidget(parent)
+        w.grid = QtWidgets.QVBoxLayout(w)
+        w.grid.setContentsMargins(0, 0, 0, 0)
+        w.grid.setSpacing(6)
+        _tools_draw(w, ctx)
+        return w
+
+    def _tools_draw(w, ctx):
+        while w.grid.count():
+            item = w.grid.takeAt(0)
+            if item.widget() is not None:
+                _fl._drop(item.widget())
+            elif item.layout() is not None:
+                _clear_layout(item.layout())
+        snap = _TOOLS["snap"]
+        if snap is None:
+            w.grid.addWidget(_fl._label("checking…", "dim"))
+            return
+        loaded = loaded_now()
+        for row in tool_rows(snap, loaded):
+            w.grid.addWidget(_tool_row(row, ctx))
+        if snap["release"] is None:
+            w.grid.addWidget(_fl._label("No release beside the hooks: versions aren't checked.",
+                                        "faint", wrap=True))
+        elif snap["release"].get(RELEASE_NAME):
+            w.grid.addWidget(_fl._label("Release " + snap["release"][RELEASE_NAME], "faint"))
+
+    def _clear_layout(lay):
+        while lay.count():
+            item = lay.takeAt(0)
+            if item.widget() is not None:
+                _fl._drop(item.widget())
+            elif item.layout() is not None:
+                _clear_layout(item.layout())
+
+    def _tool_row(row, ctx):
+        box = QtWidgets.QWidget()
+        lay = QtWidgets.QVBoxLayout(box)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(2)
+        top = QtWidgets.QHBoxLayout()
+        top.setSpacing(8)
+        name = _fl._label(row["name"], "name")
+        top.addWidget(name)
+        version = _fl._label(_version_text(row), "mono")
+        top.addWidget(version, 1)
+        word, tone = _status_text(row)
+        status = QtWidgets.QLabel('<span style="color:{0};">{1}</span>'.format(
+            _fl.TONE.get(tone, _fl.DIM), _fl._escape(word)))
+        status.setObjectName("said")
+        status.setTextFormat(QtCore.Qt.RichText)
+        top.addWidget(status)
+        if row["switchable"] and row["installed"]:
+            flip = button("Turn off" if row["on"] else "Turn on",
+                          lambda n=row["name"], on=not row["on"]: _turn(n, on))
+            flip.setEnabled(not _TOOLS["busy"] and _TOOLS["asking"] is None)
+            top.addWidget(flip)
+        lay.addLayout(top)
+        if row["differs"]:
+            want = row["release"] or {}
+            lay.addWidget(_fl._label("The release has {0}.".format(
+                " · ".join(str(v)[:7] if k == "commit" else str(v)
+                           for k, v in (("version", want.get("version")),
+                                        ("commit", want.get("commit"))) if v)), "amber"))
+        if row["switchable"] and not row["on"] and row["name"] in OFF_SAYS \
+                and row["name"] != "forge-takes":
+            lay.addWidget(_fl._unwide(_fl._label(OFF_SAYS[row["name"]], "amber")))
+        if _TOOLS["asking"] == row["name"]:
+            ask = _fl._unwide(_fl._label(_confirm_text(row, ctx.project), "amber"))
+            lay.addWidget(ask)
+            buttons = QtWidgets.QHBoxLayout()
+            buttons.addStretch(1)
+            buttons.addWidget(button("Keep it on", lambda n=row["name"]: _keep(n)))
+            buttons.addWidget(button("Turn takes off", lambda n=row["name"]: _switch(n, False),
+                                     primary=True))
+            lay.addLayout(buttons)
+        return box
+
+
+def _tools_refresh(widget, ctx):
+    if widget is not None and QtWidgets is not None:
+        _tools_draw(widget, ctx)
+
+
+register_section(TOOLS_ID, "Tools", "site", _tools_state, _tools_build, _tools_refresh)
 
 
 # --- reload adoption --------------------------------------------------------

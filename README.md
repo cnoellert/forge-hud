@@ -191,6 +191,12 @@ Flame's thread. A consumer meeting an older 1.x checks
   does. Still the one sanctioned `QTimer`, and nothing changes for the
   rail. A reload stops the old heartbeat (or a ≤ 1.9 dock's) and starts
   one with the new code.
+- **`unregister(sid)` (1.14.0).** Takes a row back: a tool switched off in
+  Project Setup's Tools unregisters, on the rescan that finds it off, the row
+  an earlier load registered (with `forge_lens.unregister_area` and
+  `forge_setup.unregister_section` for the rest). Without it the row stayed
+  until a restart, calling into a package that should be absent. Its
+  enabled state is kept for when it's switched on again.
 - **Companion rows (1.13.0).** `register(..., companion=True)`: the row is
   drawn only on a tab where another, non-companion row is, and never brings
   the rail up by itself, so a rail the artist hid stays hidden. forge_setup's
@@ -363,7 +369,7 @@ Flame's Python: `PYTHONPATH=../forge-streams/src
 /opt/Autodesk/python/2027.1/bin/python3 tests/render_lens.py <out>
 [<segment lens state.json>]`.
 
-## Project Setup (`forge_setup.py`, 1.0.2)
+## Project Setup (`forge_setup.py`, 1.1.1)
 
 One window where each FORGE tool registers a *section* of setup, the way
 each registers an area into the one Lens. Ruled by Chris, 2026-12-03, from
@@ -431,6 +437,50 @@ is off by default instead. Nothing opens
 the window but the artist: **FORGE › Project Setup…** on Flame's main menu,
 **Project Setup…** at the foot of every rail menu (forge_hud ≥ 1.12), and
 the Setup row's own menu.
+
+### Tools (forge_setup ≥ 1.1, site layer)
+
+forge-hud's own section: which FORGE tools this workstation has, at what
+version against the release, and which are switched off (Chris,
+2026-12-03). **Off means absent**: a tool switched off registers nothing in
+Flame from the next rescan or restart. The section never imports a tool;
+it reads files beside the hooks, off Flame's thread:
+
+- **`forge_site.json`**: the switches. Written only by the federation
+  installer and this section (whole, to a temp file, then renamed; never
+  over a file it can't read). A tool is off only when its `"on"` is
+  `false`. No file, a tool not named, or an unreadable file all mean on.
+- **`forge_installed/<tool>.json`**: each installer's note (name,
+  version, commit, source, installed_at, by). A tool a project can rely
+  on adds a rule. Takes':
+  `"relied_on": {"under": "setups", "glob": "forge_takes/*/current/manifest.json",
+  "when": {"take_paths": true}, "name": "batch_name", "says": "Take streams on"}`.
+  The rule is every file the glob finds under the open Flame project's
+  setups folder whose keys all equal `when`, named by `name`.
+- **`forge_release.json`**: the release, written by forge-federation's
+  installer after an install: `{"forge_release": 1, "name": "2026.12.03",
+  "tools": {name: {"version", "commit"}}}`. A tool whose note differs is
+  flagged. Commits compare however short either is spelled (7 hex or 40).
+
+**Always on**: forge-streams (the base) and forge-hud (the shared ground).
+**Switchable**: takes, converge, courier.
+- Switching **takes** off always asks first, naming the open project's
+  batches with Take streams on and saying other projects may rely on it.
+- Converge and courier switch at once, with a warning beside them.
+
+**A hook reads the switch before it imports its package.** Each time it
+runs (a load or a rescan) it says what it did:
+`builtins.__dict__.setdefault("_forge_hooks", {})["forge-takes"] = {"on": False}`.
+**Before it sets `{"on": False}` on a rescan, a hook takes back whatever an
+earlier load registered**: `forge_hud.unregister(sid)` (≥ 1.14),
+`forge_hud.unlisten(cid)` for a heartbeat listener, `forge_lens.unregister_area(id)` and `forge_setup.unregister_section(id)`,
+each a no-op when absent. Then "Off" means absent, not just "not
+registered again". That marker lets the section tell a switch that has
+taken effect from one waiting: *Off after a rescan*, or, for a package already imported with no
+marker, *Off after a restart*, since a rescan doesn't unload it. It also
+flags forge-hud's own modules when the files are newer than what's running.
+
+Offscreen: `tests/render_tools.py <out>`.
 
 Tests: `pytest tests`; the window offscreen under Flame's Python:
 `QT_QPA_PLATFORM=offscreen /opt/Autodesk/python/2027.1/bin/python3
