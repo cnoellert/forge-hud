@@ -122,7 +122,7 @@
 import json
 import os
 
-__version__ = "1.11.0"
+__version__ = "1.12.0"
 
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".forge_hud.json")
 
@@ -579,6 +579,19 @@ def _lens():
     if mod is None:
         try:
             import forge_lens as mod  # noqa: PLC0415
+        except Exception:
+            return None
+    return mod if hasattr(mod, "open") and hasattr(mod, "is_open") else None
+
+
+def _setup():
+    """forge_setup (Project Setup) when it's installed beside this module,
+    else None -- looked up when a menu opens, never at import."""
+    import sys                    # noqa: PLC0415
+    mod = sys.modules.get("forge_setup")
+    if mod is None:
+        try:
+            import forge_setup as mod  # noqa: PLC0415
         except Exception:
             return None
     return mod if hasattr(mod, "open") and hasattr(mod, "is_open") else None
@@ -1091,7 +1104,8 @@ def _make_dock():
                 traceback.print_exc()
             popup.addSeparator()
             # every section's popup carries the same footer: the one Lens
-            # (1.11, the family's opener with forge_lens's FORGE menu), park
+            # (1.11, the family's opener with forge_lens's FORGE menu) and
+            # Project Setup (1.12, likewise with forge_setup's), park
             # the rail back at the default corner, or fold this section away
             lens = _lens()
             if lens is not None:
@@ -1102,6 +1116,17 @@ def _make_dock():
                 lens_act = popup.addAction("Close the Lens" if shown else "One Lens…")
                 lens_act.triggered.connect(
                     lambda _c=False, f=(lens.close if shown else lens.open): _on_idle(f))
+            # Project Setup (1.12): the same, beside it -- but not on the
+            # Setup row's own menu, which offers it first
+            setup = _setup() if sid != "setup" else None
+            if setup is not None:
+                try:
+                    up = bool(setup.is_open())
+                except Exception:
+                    up = False
+                setup_act = popup.addAction("Close Project Setup" if up else "Project Setup…")
+                setup_act.triggered.connect(
+                    lambda _c=False, f=(setup.close if up else setup.open): _on_idle(f))
             reset_act = popup.addAction("Reset HUD position")
             reset_act.triggered.connect(lambda _c=False: reset_position())
             hide_act = popup.addAction("Hide {0} HUD".format(sec["title"]))
