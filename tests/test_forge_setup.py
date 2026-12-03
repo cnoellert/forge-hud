@@ -66,7 +66,7 @@ def test_version_is_one():
 
 
 def test_layers_in_order():
-    assert fs.LAYERS == ("site", "user", "project", "job")
+    assert fs.LAYERS == ("site", "user", "project", "conform")
 
 
 def test_unknown_layer_refused():
@@ -75,13 +75,13 @@ def test_unknown_layer_refused():
 
 
 def test_order_by_layer_then_after():
-    reg("converge.jobs", "project", after=("streams.project",))
+    reg("converge.conforms", "project", after=("streams.project",))
     reg("courier.site", "site")
     reg("streams.project", "project")
     reg("courier.user", "user")
-    reg("converge.job", "job")
+    reg("converge.conform", "conform")
     assert fs.sections() == ["courier.site", "courier.user", "streams.project",
-                             "converge.jobs", "converge.job"]
+                             "converge.conforms", "converge.conform"]
 
 
 def test_after_in_another_layer_or_missing_ignored():
@@ -249,7 +249,7 @@ def test_open_headless_is_none():
 
 def test_the_rail_finds_setup():
     import forge_hud
-    assert forge_hud.__version__ == "1.14.0"
+    assert forge_hud.__version__ == "1.14.1"
     assert forge_hud._setup() is fs
 
 
@@ -261,7 +261,7 @@ def test_the_rail_row_is_registered():
 
 
 def test_first_ask_is_under_the_flame_project_not_none():
-    """converge.jobs filed its read under the project it was asked with: an
+    """converge.conforms filed its read under the project it was asked with: an
     answer() before the host had looked at Flame asked under None."""
     flame_on("WinterSales")
     sec = reg("a", said=None)
@@ -326,3 +326,10 @@ def test_a_switched_off_tool_takes_its_row_back():
     assert "takes_t" not in forge_hud._anchor()["order"]
     assert "takes_t" not in forge_hud._anchor()["sections"]
     forge_hud.unregister("never_there")
+
+
+def test_the_old_job_layer_is_gone():
+    """Renamed conform with converge (Chris, 2026-12-03): no layer says job."""
+    assert fs.LAYER_TITLES["conform"] == "CONFORMS"
+    with pytest.raises(ValueError):
+        fs.register_section("x.y", "X", "job", lambda c: None, lambda p, c: None)

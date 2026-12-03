@@ -122,7 +122,7 @@
 import json
 import os
 
-__version__ = "1.14.0"
+__version__ = "1.14.1"
 
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".forge_hud.json")
 

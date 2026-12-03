@@ -48,7 +48,7 @@ def form(rows, action=None):
     return build
 
 
-def jobs(parent, ctx):
+def conforms(parent, ctx):
     w = QtWidgets.QWidget(parent)
     lay = QtWidgets.QVBoxLayout(w)
     lay.setContentsMargins(0, 0, 0, 0)
@@ -57,7 +57,7 @@ def jobs(parent, ctx):
     lst.setFixedHeight(60)
     lay.addWidget(lst)
     row = QtWidgets.QHBoxLayout()
-    row.addWidget(fs.button("New Job…", lambda: None, primary=True))
+    row.addWidget(fs.button("New Conform…", lambda: None, primary=True))
     row.addWidget(fs.button("Open Converge", lambda: None))
     row.addStretch(1)
     lay.addLayout(row)
@@ -68,8 +68,8 @@ def broken(parent, ctx):
     raise RuntimeError("courier's site file is unreadable")
 
 
-fs.register_section("converge.jobs", "Converge", "project",
-                    lambda c: ("ready", "2 jobs."), jobs, after=("streams.project",))
+fs.register_section("converge.conforms", "Converge", "project",
+                    lambda c: ("ready", "2 conforms."), conforms, after=("streams.project",))
 fs.register_section("streams.project", "Streams", "project",
                     lambda c: ("needs", "Bind this Flame project to a project folder."),
                     form([("Root", ""), ("Home", "")], "Bind…"))
