@@ -191,6 +191,8 @@ Flame's thread. A consumer meeting an older 1.x checks
   does. Still the one sanctioned `QTimer`, and nothing changes for the
   rail. A reload stops the old heartbeat (or a ≤ 1.9 dock's) and starts
   one with the new code.
+- **1.14.1** changes nothing in forge_hud itself: it versions the repo's
+  release with forge_setup 1.2.0 (the *job* layer renamed *conform*).
 - **`unregister(sid)` (1.14.0).** Takes a row back: a tool switched off in
   Project Setup's Tools unregisters, on the rescan that finds it off, the row
   an earlier load registered (with `forge_lens.unregister_area` and
@@ -369,7 +371,7 @@ Flame's Python: `PYTHONPATH=../forge-streams/src
 /opt/Autodesk/python/2027.1/bin/python3 tests/render_lens.py <out>
 [<segment lens state.json>]`.
 
-## Project Setup (`forge_setup.py`, 1.1.1)
+## Project Setup (`forge_setup.py`, 1.2.0)
 
 One window where each FORGE tool registers a *section* of setup, the way
 each registers an area into the one Lens. Ruled by Chris, 2026-12-03, from
@@ -379,7 +381,9 @@ forge-converge's draft agreed with streams, courier and takes:
   bridge, courier's posting, send colour; credentials, never in project
   files), **user** (once per person), **project** (once per Flame
   project: streams' binding, root, home and map first, then the tools'),
-  and **job** (each tool keeps its own jobs; a section only leads to them).
+  and **conform** (a conforming session in streams' one project; each
+  tool keeps its own, a section only leads to them). Until 1.2.0 this
+  layer was called *job* (renamed with converge, Chris, 2026-12-03).
 - **One path authority: forge-streams' project map.** The host keeps no
   paths and nothing of any tool's. A section reads and writes its own
   tool's files and takes a path from streams' API, never from here. The
@@ -395,16 +399,16 @@ forge-converge's draft agreed with streams, courier and takes:
 import forge_setup                      # guarded; pin the major, "1"
 
 forge_setup.register_section(
-    "converge.jobs",                    # "<distro>.<section>"; replaces by id
+    "converge.conforms",                # "<distro>.<section>"; replaces by id
     title="Converge",
-    layer="project",                    # site | user | project | job
+    layer="project",                    # site | user | project | conform
     state=state,                        # (ctx) -> (state, sentence) | None
     build=build,                        # (parent, ctx) -> QWidget, on first open
     refresh=refresh,                    # (widget, ctx) -> None; optional
     after=("streams.project",))         # ids in the same layer it follows
-forge_setup.update("converge.jobs")     # my state changed: ask it, redraw
-forge_setup.read(fn, then, key=..., section="converge.jobs")
-forge_setup.button("New Job…", fn, primary=True)
+forge_setup.update("converge.conforms")  # my state changed: ask it, redraw
+forge_setup.read(fn, then, key=..., section="converge.conforms")
+forge_setup.button("New Conform…", fn, primary=True)
 forge_setup.open() / close() / toggle() / is_open() / section_open(id)
 ```
 

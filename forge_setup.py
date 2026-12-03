@@ -10,8 +10,9 @@
 #       user     once per person: courier's own.
 #       project  once per Flame project: streams' binding, root, home and
 #                frozen map first; the tools' project setup after it.
-#       job      many per project: each tool keeps its own jobs; a section
-#                here only leads to them.
+#       conform  many per project: a conforming session in streams' one
+#                project (Chris, 2026-12-03: "rename everywhere"); each
+#                tool keeps its own, a section here only leads to them.
 #   * ONE PATH AUTHORITY: forge-streams' project map. This host keeps no
 #     paths, no binding, nothing of any tool's: a section reads and writes
 #     its own tool's files, and takes a path from streams' API, never from
@@ -28,7 +29,7 @@
 #
 #   import forge_setup                     # guarded; pin the major: "1"
 #   forge_setup.register_section(
-#       "converge.jobs",       # stable id: "<distro>.<section>"; replaces by id
+#       "converge.conforms",   # stable id: "<distro>.<section>"; replaces by id
 #       title="Converge",
 #       layer="project",       # one of LAYERS
 #       state=state,           # (ctx) -> (state, sentence) | None
@@ -73,7 +74,7 @@ from collections import namedtuple
 
 import forge_lens as _fl
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 
 #: The forge_lens this host's plumbing and chrome need.
 LENS_AT_LEAST = (0, 8, 8)
@@ -95,8 +96,9 @@ if _version(getattr(_fl, "__version__", "0")) < LENS_AT_LEAST:
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".forge_setup.json")
 
 #: The layers, in the order the window shows them.
-LAYERS = ("site", "user", "project", "job")
-LAYER_TITLES = {"site": "SITE", "user": "USER", "project": "PROJECT", "job": "JOBS"}
+LAYERS = ("site", "user", "project", "conform")
+LAYER_TITLES = {"site": "SITE", "user": "USER", "project": "PROJECT",
+                "conform": "CONFORMS"}
 #: What a section's state() may answer.
 STATES = ("ready", "needs", "unused")
 #: Why state() and refresh() are asked.
