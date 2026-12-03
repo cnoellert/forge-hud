@@ -519,7 +519,7 @@ def test_flame_main_menu_offers_one_lens_on_the_idle_queue():
 
 def test_the_rail_finds_the_lens_and_defers_its_verb():
     import forge_hud
-    assert forge_hud.__version__ == "1.12.0"
+    assert forge_hud.__version__ == "1.13.0"
     assert forge_hud._lens() is fl
     flame = fakeflame.module(None)
     sys.modules["flame"] = flame

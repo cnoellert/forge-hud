@@ -249,7 +249,7 @@ def test_open_headless_is_none():
 
 def test_the_rail_finds_setup():
     import forge_hud
-    assert forge_hud.__version__ == "1.12.0"
+    assert forge_hud.__version__ == "1.13.0"
     assert forge_hud._setup() is fs
 
 
@@ -278,3 +278,38 @@ def test_update_after_a_project_change_asks_everyone():
     fs.update("a")
     assert [c for c in sec.asked if c.asked == "project"] == [fs.Ctx("Two", "project")]
     assert sec.asked[-1] == fs.Ctx("Two", "update")
+
+
+def test_the_setup_row_is_a_companion():
+    import forge_hud
+    fs._rail()
+    sec = forge_hud._anchor()["sections"][fs.RAIL_ID]
+    assert sec["companion"] is True and sec["default"] is True
+
+
+def test_a_companion_alone_never_brings_the_rail_up(monkeypatch):
+    """Chris, 2026-12-03: the Setup row is on by default, but a rail the
+    artist hid stays hidden."""
+    import forge_hud
+    monkeypatch.setattr(forge_hud, "STATE_PATH", str(fs.STATE_PATH) + ".hud")
+    st = forge_hud._anchor()
+    made = []
+    monkeypatch.setattr(forge_hud, "_make_dock", lambda: made.append(1) or (_ for _ in ()).throw(
+        RuntimeError("no Qt here")))
+    saved = dict(st["sections"]), list(st["order"])
+    try:
+        st["sections"].clear()
+        del st["order"][:]
+        fs._rail()
+        forge_hud.ensure()
+        assert made == []                       # the companion alone: no rail
+        forge_hud.register("streams", "Streams", lambda: {}, lambda m, q: None,
+                           default_enabled=True, tabs=("Timeline",))
+        forge_hud.ensure()
+        assert made == [1]                      # a leading row: the rail comes
+        forge_hud.hide("streams")
+        assert not forge_hud._leads("streams") and not forge_hud._leads(fs.RAIL_ID)
+    finally:
+        st["sections"].clear()
+        st["sections"].update(saved[0])
+        st["order"][:] = saved[1]

@@ -67,6 +67,7 @@ forge_hud.register(
     key=my_key,                # optional, 1.7.0+: () -> hashable, polled
     on_tab=my_on_tab,          # optional, 1.8.0+: (tab) -> None, on a tab change
     on_tick=my_on_tick,        # optional, 1.9.0+: () -> None, every heartbeat
+    companion=False,           # optional, 1.13.0+: only beside another row
 )
 
 forge_hud.toggle("wireless")   # menu action; returns the new state
@@ -190,6 +191,12 @@ Flame's thread. A consumer meeting an older 1.x checks
   does. Still the one sanctioned `QTimer`, and nothing changes for the
   rail. A reload stops the old heartbeat (or a ≤ 1.9 dock's) and starts
   one with the new code.
+- **Companion rows (1.13.0).** `register(..., companion=True)`: the row is
+  drawn only on a tab where another, non-companion row is, and never brings
+  the rail up by itself, so a rail the artist hid stays hidden. forge_setup's
+  Setup row is one. Hiding the last row now also clears it from the rail:
+  before, the next tab change could bring the rail back with it. Offscreen
+  check: `tests/check_rail_companion.py`.
 - **Project Setup… on every row's menu (1.12.0).** When `forge_setup` is
   installed, every row's menu (but the Setup row's own) also ends with
   *Project Setup…* (or *Close Project Setup*), on the idle queue.
@@ -356,7 +363,7 @@ Flame's Python: `PYTHONPATH=../forge-streams/src
 /opt/Autodesk/python/2027.1/bin/python3 tests/render_lens.py <out>
 [<segment lens state.json>]`.
 
-## Project Setup (`forge_setup.py`, 1.0.1)
+## Project Setup (`forge_setup.py`, 1.0.2)
 
 One window where each FORGE tool registers a *section* of setup, the way
 each registers an area into the one Lens. Ruled by Chris, 2026-12-03, from
@@ -417,7 +424,10 @@ forge_setup.open() / close() / toggle() / is_open() / section_open(id)
 
 **The rail's row**, *Setup*, says how many sections need you, in the
 tone's colour: `2 need you` (amber), `1 failed` (crimson), `All set`
-(green), `checking…`. It is on the Timeline and Batch rails. Nothing opens
+(green), `checking…`. It is on by default on the Timeline and Batch rails,
+as a *companion* (forge_hud ≥ 1.13): drawn only beside another row, it never
+brings back a rail the artist hid (Chris, 2026-12-03). On an older rail it
+is off by default instead. Nothing opens
 the window but the artist: **FORGE › Project Setup…** on Flame's main menu,
 **Project Setup…** at the foot of every rail menu (forge_hud ≥ 1.12), and
 the Setup row's own menu.
