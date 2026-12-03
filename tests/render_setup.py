@@ -3,7 +3,8 @@
   QT_QPA_PLATFORM=offscreen /opt/Autodesk/python/2027.1/bin/python3 \\
       tests/render_setup.py <out dir>
 
-Four demo sections, one per layer, plus one whose build fails: the window
+Tools, Streams, Converge and Courier (one block in three parts), plus one
+whose build fails: the window
 is drawn with them folded as the host chooses, then with each opened.
 Renders go to <out dir>; nothing is written to ~/.
 """
@@ -68,16 +69,32 @@ def broken(parent, ctx):
     raise RuntimeError("courier's site file is unreadable")
 
 
+def courier(parent, ctx):
+    w = QtWidgets.QWidget(parent)
+    lay = QtWidgets.QVBoxLayout(w)
+    lay.setContentsMargins(0, 0, 0, 0)
+    machine = fs.part(lay, "site")
+    machine.body.addWidget(QtWidgets.QLabel("Posting: 3 presets · Frame.io set up · send colour amber"))
+    you = fs.part(lay, "user")
+    row = QtWidgets.QHBoxLayout()
+    row.addWidget(fs.button("Sign in to Frame.io…", lambda: None, primary=True))
+    row.addWidget(fs.button("Sign in to Studio Review…", lambda: None))
+    row.addStretch(1)
+    you.body.addLayout(row)
+    here = fs.part(lay, "project")
+    here.body.addWidget(QtWidgets.QLabel("Frame.io: not linked yet: the first send asks"))
+    here.body.addWidget(fs.button("Frame.io project…", lambda: None))
+    return w
+
+
+# registered out of order: after= puts them right
+fs.register_section("courier.setup", "Courier", state=lambda c: ("needs", "sign in to Frame.io"),
+                    build=courier, after=("streams.project", "converge.conforms"))
 fs.register_section("converge.conforms", "Converge", "project",
                     lambda c: ("ready", "2 conforms."), conforms, after=("streams.project",))
 fs.register_section("streams.project", "Streams", "project",
                     lambda c: ("needs", "Bind this Flame project to a project folder."),
                     form([("Root", ""), ("Home", "")], "Bind…"))
-fs.register_section("courier.site", "Courier", "site",
-                    lambda c: ("ready", "Posting to the bridge at :9999."),
-                    form([("Bridge", "http://localhost:9999")]))
-fs.register_section("courier.user", "Courier", "user",
-                    lambda c: None, form([("Frame.io", "")]))
 fs.register_section("takes.none", "Takes", "project",
                     lambda c: ("unused", "Takes needs no setup of its own."), broken)
 
