@@ -122,7 +122,7 @@
 import json
 import os
 
-__version__ = "1.12.0"
+__version__ = "1.13.0"
 
 STATE_PATH = os.path.join(os.path.expanduser("~"), ".forge_hud.json")
 
@@ -429,7 +429,7 @@ def _place(dock, x=None, y=None):
 # --- public API -------------------------------------------------------------
 
 def register(sid, title, refresh, menu, default_enabled=False,
-             tabs=("Batch",), key=None, on_tab=None, on_tick=None):
+             tabs=("Batch",), key=None, on_tab=None, on_tick=None, companion=False):
     """Add or replace a HUD section. Safe to call at import time (no Qt is
     touched); safe to call again on module reload (replaces by id).
     `tabs` names the Flame tabs the section belongs to (falsy = all).
@@ -443,7 +443,11 @@ def register(sid, title, refresh, menu, default_enabled=False,
     shown or not -- for a section's own window that watches something Flame
     fires nothing for (forge-streams' Segment Lens following the timeline's
     current segment). It must be as cheap as a key: no I/O, no redraw unless
-    what it watches moved. Never allowed to raise into the heartbeat."""
+    what it watches moved. Never allowed to raise into the heartbeat.
+    `companion` (1.13.0+): the row rides along -- it is drawn only on a tab
+    where another, non-companion row is, and never brings the rail up by
+    itself, so a rail the artist hid stays hidden (forge_setup's Setup
+    row, Chris 2026-12-03)."""
     st = _anchor()
     if sid not in st["order"]:
         st["order"].append(sid)
@@ -456,6 +460,7 @@ def register(sid, title, refresh, menu, default_enabled=False,
         "key": key,
         "on_tab": on_tab,
         "on_tick": on_tick,
+        "companion": bool(companion),
     }
     dock = st.get("dock")
     if dock is not None:
@@ -463,6 +468,12 @@ def register(sid, title, refresh, menu, default_enabled=False,
             dock.rebuild()
         except Exception:
             pass
+
+
+def _leads(sid):
+    """An enabled row that can bring the rail up: not a companion."""
+    sec = _anchor()["sections"].get(sid)
+    return sec is not None and not sec.get("companion") and enabled(sid)
 
 
 def enabled(sid):
@@ -483,9 +494,11 @@ def hide(sid):
     if dock is None:
         return
     try:
-        if any(enabled(s) for s in st["order"]):
-            dock.rebuild()
-        else:
+        # rebuilt either way: hidden with its old rows, the next tab change
+        # found the hidden row still there and brought the rail back with it
+        # (the heartbeat runs while the dock exists)
+        dock.rebuild()
+        if not any(_leads(s) for s in st["order"]):
             dock.hide()
     except Exception:
         pass
@@ -517,9 +530,10 @@ def reset_position():
 
 
 def ensure():
-    """Surface the dock if any enabled section belongs on the current tab."""
+    """Surface the dock if any enabled section belongs on the current tab.
+    Companions alone never do."""
     st = _anchor()
-    if not any(enabled(s) for s in st["order"] if s in st["sections"]):
+    if not any(_leads(s) for s in st["order"]):
         return
     dock = st.get("dock")
     if dock is None:
@@ -895,7 +909,19 @@ def _make_dock():
             self._apply_collapse()
 
         def _row_on_tab(self, sid, tab):
+            """Whether *sid*'s row shows on *tab*: one of its tabs, and a
+            companion only beside a row that isn't one (1.13)."""
             sec = st["sections"].get(sid) or {}
+            if not self._tab_wants(sec, tab):
+                return False
+            if not sec.get("companion"):
+                return True
+            return any(not (st["sections"].get(o) or {}).get("companion")
+                       and self._tab_wants(st["sections"].get(o) or {}, tab)
+                       for o in self._titles if o != sid)
+
+        @staticmethod
+        def _tab_wants(sec, tab):
             wants = sec.get("tabs")
             return tab is None or not wants or tab in wants
 

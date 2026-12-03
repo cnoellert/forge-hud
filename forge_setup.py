@@ -59,9 +59,10 @@
 # the one ember action, the rest grey.
 #
 # The rail shows one row, "Setup", saying how many sections need you, in the
-# tone's colour. Nothing ever opens the window but the artist: FORGE >
-# Project Setup…, and Project Setup… at the foot of every rail menu
-# (forge_hud >= 1.12).
+# tone's colour -- beside the rail's other rows only: it never brings back a
+# rail the artist hid (forge_hud >= 1.13's companion). Nothing ever opens
+# the window but the artist: FORGE > Project Setup…, and Project Setup… at
+# the foot of every rail menu (forge_hud >= 1.12).
 # ---------------------------------------------------------------------------
 
 import builtins
@@ -72,7 +73,7 @@ from collections import namedtuple
 
 import forge_lens as _fl
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 #: The forge_lens this host's plumbing and chrome need.
 LENS_AT_LEAST = (0, 8, 8)
@@ -452,12 +453,19 @@ def _rail():
     hud = _hud()
     if hud is None:
         return
-    kw = dict(title="Setup", refresh=_rail_row, menu=_rail_menu, default_enabled=True,
-              tabs=("Timeline", "Batch"))
+    # On by default, but a companion: drawn only beside another row, never
+    # bringing back a rail the artist hid [Chris, 2026-12-03]. A rail too
+    # old for companions gets the row off by default instead.
+    kw = dict(title="Setup", refresh=_rail_row, menu=_rail_menu, tabs=("Timeline", "Batch"))
     try:
-        hud.register(RAIL_ID, key=_project, **kw)
+        hud.register(RAIL_ID, key=_project, companion=True, default_enabled=True, **kw)
+        return
+    except TypeError:             # a 1.x before companion=
+        pass
+    try:
+        hud.register(RAIL_ID, key=_project, default_enabled=False, **kw)
     except TypeError:             # a 1.x before key=
-        hud.register(RAIL_ID, **kw)
+        hud.register(RAIL_ID, default_enabled=False, **kw)
 
 
 def _rail_update():
